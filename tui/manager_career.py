@@ -409,9 +409,12 @@ class ManagerDashboardScreen(Screen):
 
             with TabPane("Squad & Tactics", id="tab-squad"):
                 with Horizontal(classes="toolbar"):
+                    selected_formation = self.formation if self.formation in mm.FORMATIONS else mm.FORMATIONS[0]
+                    if selected_formation != self.formation:
+                        self.formation = selected_formation
                     yield Select(
-                        [(f, f) for f in ("4-3-3", "4-4-2", "4-2-3-1", "3-5-2")],
-                        value=self.formation,
+                        [(f, f) for f in mm.FORMATIONS],
+                        value=selected_formation,
                         id="sq-formation-select",
                         allow_blank=False,
                     )
@@ -481,7 +484,14 @@ class ManagerDashboardScreen(Screen):
 
             with TabPane("World Teams", id="tab-world"):
                 with Horizontal(classes="toolbar"):
-                    yield Select([(lg, lg) for lg in mm.real_squads.keys()], value=self.league, id="wt-league", allow_blank=False)
+                    world_leagues = list(mm.real_squads.keys())
+                    selected_world_league = self.league if self.league in mm.real_squads else (world_leagues[0] if world_leagues else Select.BLANK)
+                    yield Select(
+                        [(lg, lg) for lg in world_leagues],
+                        value=selected_world_league,
+                        id="wt-league",
+                        allow_blank=not bool(world_leagues),
+                    )
                     yield Select([], id="wt-club")
                 yield Static("", id="wt-summary", classes="panel")
                 yield DataTable(id="wt-table")
@@ -743,10 +753,13 @@ class ManagerDashboardScreen(Screen):
 
     def _todays_managed_fixtures(self) -> list[dict[str, Any]]:
         today = self.state["current_date"]
-        return [
-            f for f in self.state["fixtures"]
-            if f["date"] == today and f["status"] == "scheduled" and self.managed_team in (f["home"], f["away"])
-        ]
+        return sorted(
+            [
+                f for f in self.state["fixtures"]
+                if f["date"] <= today and f["status"] == "scheduled" and self.managed_team in (f["home"], f["away"])
+            ],
+            key=lambda f: f["date"],
+        )
 
     def _check_season_end(self) -> None:
         updates = helpers.check_and_rollover_season(self.career_data)
@@ -787,9 +800,9 @@ class ManagerDashboardScreen(Screen):
             return
         fixture = todays[0]
         res = helpers.career_resolve_fixture(self.state, fixture, detailed=detailed)
-        # Ensure today's AI fixtures also complete if any remained
-        for f in self.state["fixtures"]:
-            if f["date"] == self.state["current_date"] and f["status"] == "scheduled" and self.managed_team not in (f["home"], f["away"]):
+        # Ensure today's and any overdue AI fixtures also complete if any remained
+        for f in list(self.state["fixtures"]):
+            if f["date"] <= self.state["current_date"] and f["status"] == "scheduled" and self.managed_team not in (f["home"], f["away"]):
                 mm._career_sim_fixture(self.state, f, detailed=False)
         if self.state["current_date"] not in self.state["processed_days"]:
             self.state["processed_days"].append(self.state["current_date"])
@@ -865,11 +878,23 @@ class ManagerDashboardScreen(Screen):
         elif bid == "btn-adv-next":
             nxt = mm._career_next_fixture(self.state)
             if not nxt:
-                self.notify("No upcoming managed fixtures.", severity="warning")
+                nxt = mm._career_next_any_fixture(self.state)
+            if not nxt:
+                self._check_season_end()
+                self.notify("No upcoming fixtures remaining.", severity="warning")
                 return
             gap = (dt.date.fromisoformat(nxt["date"]) - dt.date.fromisoformat(self.state["current_date"])).days
             if gap <= 0:
-                self._play_today(detailed=False)
+                if self._todays_managed_fixtures():
+                    self._play_today(detailed=False)
+                else:
+                    for f in list(self.state["fixtures"]):
+                        if f["date"] <= self.state["current_date"] and f["status"] == "scheduled" and self.managed_team not in (f["home"], f["away"]):
+                            mm._career_sim_fixture(self.state, f, detailed=False)
+                    self._refresh_header()
+                    self._refresh_calendar()
+                    self._refresh_standings()
+                    self._check_season_end()
             else:
                 self._advance_days(gap)
         elif bid == "btn-play-detail":

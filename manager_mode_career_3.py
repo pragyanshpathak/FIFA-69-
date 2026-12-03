@@ -1,6 +1,16 @@
 #  =================== GAME STILL IN DEVELOPMENT =======================
 GAME_VERSION = "3.0.0"  # Game version for save metadata
 
+FORMATIONS = (
+    "4-3-3",
+    "4-3-3 Holding",
+    "4-3-3 Attack",
+    "4-3-3 False 9",
+    "4-4-2",
+    "4-2-3-1",
+    "3-5-2",
+)
+
 import random
 from real_squads import real_squads
 import time
@@ -1049,6 +1059,8 @@ def initialize_formation(squad, formation, user_control=False):
         "4-2-3-1": ["GK", "LB", "CB", "CB", "RB", "CDM", "CDM", "CAM", "LM", "ST", "RM"],
         "3-5-2": ["GK", "CB", "CB", "CB", "LM", "CM", "CM", "CM", "RM", "ST", "ST"]
     }
+    if formation not in formation_positions:
+        formation = FORMATIONS[0]
     # Reset all players' status
     for player in squad:
         player['is_starting'] = False
@@ -1057,10 +1069,14 @@ def initialize_formation(squad, formation, user_control=False):
         print(f"\n{Colors.BOLD}{Colors.CYAN}Select your Starting XI for formation: {formation}{Colors.RESET}")
         available_players = squad.copy()
         for pos in formation_positions[formation]:
+            if not available_players:
+                break
             print(f"\n{Colors.BOLD}{Colors.WHITE}Select player for {pos}:{Colors.RESET}")
             candidates = [p for p in available_players if p['position'] == pos or (pos in ['CB','CM','ST'] and p['position'] in [pos, 'CDM', 'CAM', 'CF', 'LW', 'RW', 'LM', 'RM'])]
             if not candidates:
                 candidates = available_players  # fallback: show all
+            if not candidates:
+                break
             for i, p in enumerate(candidates, 1):
                 print(f"{i}. {p['name']} ({p['position']}, {p['rating']})")
             while True:
@@ -1086,10 +1102,12 @@ def initialize_formation(squad, formation, user_control=False):
             'potential': p.get('potential', p['rating'])
         } for p in squad]
         for pos in formation_positions[formation]:
+            if not available_players:
+                break
             best_player = get_best_player_for_position(available_players, pos)
             if best_player:
                 for player in squad:
-                    if player['name'] == best_player['name']:
+                    if player['name'] == best_player['name'] and not player.get('is_starting'):
                         player['formation_position'] = pos
                         player['is_starting'] = True
                         break
@@ -2128,8 +2146,14 @@ def transfer_market(squad, budget, managed_team, league_name):
             while True:
                 try:
                     offer = float(input(f"\n{Colors.BOLD}Enter your offer (in millions): {Colors.RESET}")) * 1000000
+                    if offer <= 0:
+                        print(f"\n{Colors.RED}❌ Offer must be greater than 0!{Colors.RESET}")
+                        retry = input(f"{Colors.BOLD}Make another offer? (y/n): {Colors.RESET}").lower() == 'y'
+                        if not retry:
+                            return False, 0
+                        continue
                     if offer >= base_value * 0.7:  # Club will consider offers above 70% of value
-                        acceptance_chance = (offer / base_value) * 100
+                        acceptance_chance = (offer / max(1, base_value)) * 100
                         if random.random() * 100 < acceptance_chance:
                             return True, offer
                         else:
@@ -2164,7 +2188,14 @@ def transfer_market(squad, budget, managed_team, league_name):
             if accept:
                 return True, ai_offer
             
-            counter_offer = float(input(f"\n{Colors.BOLD}Make counter-offer (in millions): {Colors.RESET}")) * 1000000
+            try:
+                counter_offer = float(input(f"\n{Colors.BOLD}Make counter-offer (in millions): {Colors.RESET}")) * 1000000
+            except ValueError:
+                print(f"\n{Colors.RED}❌ Invalid counter-offer amount!{Colors.RESET}")
+                return False, 0
+            if counter_offer <= 0:
+                print(f"\n{Colors.RED}❌ Counter-offer must be greater than 0!{Colors.RESET}")
+                return False, 0
             if counter_offer <= base_value * 1.5:  # AI will consider reasonable counter-offers
                 acceptance_chance = (base_value / counter_offer) * 100
                 if random.random() * 100 < acceptance_chance:
@@ -2295,13 +2326,29 @@ def transfer_market(squad, budget, managed_team, league_name):
                         sold_player = squad.pop(player_num)
                         budget += final_fee / 1000000
                         
-                        # Choose random buying team
-                        buying_team = random.choice(list(real_squads[league_name].keys()))
-                        while buying_team == managed_team:
-                            buying_team = random.choice(list(real_squads[league_name].keys()))
+                        # Choose random buying team (fall back to clubs in other leagues for 1-team leagues)
+                        same_league_buyers = [
+                            (league_name, t)
+                            for t in real_squads.get(league_name, {}).keys()
+                            if t != managed_team
+                        ]
+                        if same_league_buyers:
+                            buying_league, buying_team = random.choice(same_league_buyers)
+                        else:
+                            external_buyers = [
+                                (lg, t)
+                                for lg, clubs in real_squads.items()
+                                for t in clubs.keys()
+                                if t != managed_team
+                            ]
+                            if external_buyers:
+                                buying_league, buying_team = random.choice(external_buyers)
+                            else:
+                                buying_league, buying_team = None, "Free Agent"
                         
                         # Add player to buying team
-                        real_squads[league_name][buying_team].append(sold_player)
+                        if buying_league is not None:
+                            real_squads[buying_league][buying_team].append(sold_player)
                         
                         # Add to transfer history
                         transfer_history.append({
@@ -2493,8 +2540,12 @@ def display_squad(squad):
     
     # Show squad statistics
     positions = [player['position'] for player in squad]
-    avg_rating = sum(player['rating'] for player in squad) / len(squad)
-    avg_age = sum(player['age'] for player in squad) / len(squad)  # Use actual ages
+    if squad:
+        avg_rating = sum(player['rating'] for player in squad) / len(squad)
+        avg_age = sum(player.get('age', 25) for player in squad) / len(squad)  # Use actual ages
+    else:
+        avg_rating = 0.0
+        avg_age = 0.0
     
     print(f"\n{Colors.BOLD}{Colors.CYAN}Squad Statistics:{Colors.RESET}")
     print(f"Total Players: {Colors.YELLOW}{len(squad)}{Colors.RESET}")
@@ -2509,7 +2560,7 @@ def change_formation(squad, current_formation):
     print(f"\n{Colors.BOLD}{Colors.CYAN}⚽ Change Formation{Colors.RESET}")
     print(f"{Colors.CYAN}=" * 60)
     
-    formations = ["4-3-3", "4-3-3 Holding", "4-3-3 Attack", "4-3-3 False 9", "4-4-2", "4-2-3-1", "3-5-2"]
+    formations = list(FORMATIONS)
     
     print(f"\n{Colors.BOLD}{Colors.WHITE}Available formations:{Colors.RESET}")
     for i, formation in enumerate(formations, 1):
@@ -2623,9 +2674,16 @@ def process_match_performance(scorer, assister):
             scorer['goals'] = 0
         scorer['goals'] += 1
         
-        # Small rating boost for scoring
+        # Track fractional form bonus separately so integer rating never turns into a float
         if 'rating' in scorer:
-            scorer['rating'] = min(99, scorer['rating'] + 0.1)
+            rating = int(round(scorer['rating']))
+            form_bonus = round(float(scorer.get('form_bonus', 0.0)) + 0.1, 4)
+            whole_gain = int(form_bonus)
+            if whole_gain > 0:
+                rating = min(99, rating + whole_gain)
+                form_bonus = round(form_bonus - whole_gain, 4)
+            scorer['rating'] = rating
+            scorer['form_bonus'] = form_bonus
     
     if assister:
         # Update assister's stats
@@ -2633,9 +2691,16 @@ def process_match_performance(scorer, assister):
             assister['assists'] = 0
         assister['assists'] += 1
         
-        # Small rating boost for assisting
+        # Track fractional form bonus separately so integer rating never turns into a float
         if 'rating' in assister:
-            assister['rating'] = min(99, assister['rating'] + 0.05)
+            rating = int(round(assister['rating']))
+            form_bonus = round(float(assister.get('form_bonus', 0.0)) + 0.05, 4)
+            whole_gain = int(form_bonus)
+            if whole_gain > 0:
+                rating = min(99, rating + whole_gain)
+                form_bonus = round(form_bonus - whole_gain, 4)
+            assister['rating'] = rating
+            assister['form_bonus'] = form_bonus
 
 def simulate_detailed_match(home, away, is_final=False):
     # Display squads before match
@@ -2699,7 +2764,7 @@ def simulate_detailed_match(home, away, is_final=False):
                 available_players = attacking_players
         
         if available_players:
-            weights = [p["rating"] ** 2 for p in available_players]  # Increased weight for better players
+            weights = [max(1, p.get("rating", 0)) ** 2 for p in available_players]  # Increased weight for better players
             return random.choices(available_players, weights=weights)[0]
         return None
     
@@ -2712,7 +2777,7 @@ def simulate_detailed_match(home, away, is_final=False):
             playmakers = [p for p in available_players if p["position"] in playmaker_positions]
             if playmakers:
                 available_players = playmakers
-            weights = [p["rating"] ** 1.5 for p in available_players]
+            weights = [max(1, p.get("rating", 0)) ** 1.5 for p in available_players]
             return random.choices(available_players, weights=weights)[0]
         return None
     
@@ -2763,7 +2828,10 @@ def simulate_detailed_match(home, away, is_final=False):
     
     # Calculate initial possession based on team ratings
     total_rating = home_stats["team_rating"] + away_stats["team_rating"]
-    base_home_possession = (home_stats["team_rating"] / total_rating) * 100
+    if total_rating > 0:
+        base_home_possession = (home_stats["team_rating"] / total_rating) * 100
+    else:
+        base_home_possession = 50.0
     
     # Add home advantage to possession
     home_advantage = 5  # 5% home advantage
@@ -2962,49 +3030,68 @@ def simulate_detailed_match(home, away, is_final=False):
     
     return home_stats["goals"], away_stats["goals"]
 
+def _get_team_penalty_stats(team_name, team_stats=None):
+    stats = dict(team_stats) if isinstance(team_stats, dict) else {}
+    if not stats.get("players"):
+        for league_teams in real_squads.values():
+            if team_name in league_teams and league_teams[team_name]:
+                stats["players"] = list(league_teams[team_name])
+                break
+    stats.setdefault("players", [])
+    stats.setdefault("red_cards", [])
+    return stats
+
+
 def simulate_penalty_shootout(home, away, home_stats, away_stats):
     print(f"\n{Colors.BOLD}{Colors.CYAN}🎯 Penalty Shootout{Colors.RESET}")
     print(f"{Colors.CYAN}=" * 60)
     print(f"{Colors.BOLD}{Colors.WHITE}{home} vs {away}{Colors.RESET}")
     print(f"{Colors.CYAN}=" * 60)
     
+    home_stats = _get_team_penalty_stats(home, home_stats)
+    away_stats = _get_team_penalty_stats(away, away_stats)
+    
     home_penalties = []
     away_penalties = []
     home_score = 0
     away_score = 0
     
-    def get_penalty_taker(team_stats, taken_penalties):
+    def get_penalty_taker(team_name, team_stats, taken_penalties):
+        players = team_stats.get("players") or []
+        red_cards = team_stats.get("red_cards") or []
         # Prefer players with higher ratings who haven't taken a penalty yet
-        available_players = [p for p in team_stats["players"] 
-                           if p["name"] not in taken_penalties 
-                           and p["name"] not in team_stats["red_cards"]]
+        available_players = [p for p in players
+                           if p.get("name") not in taken_penalties
+                           and p.get("name") not in red_cards]
         if not available_players:
             # If all players have taken penalties, reset the list
-            available_players = [p for p in team_stats["players"] 
-                               if p["name"] not in team_stats["red_cards"]]
+            available_players = [p for p in players
+                               if p.get("name") not in red_cards]
         
         # Prefer attackers and midfielders
         preferred_positions = ["ST", "CF", "CAM", "CM", "LW", "RW"]
-        preferred_players = [p for p in available_players if p["position"] in preferred_positions]
+        preferred_players = [p for p in available_players if p.get("position") in preferred_positions]
         
         if preferred_players:
-            weights = [p["rating"] ** 1.5 for p in preferred_players]
+            weights = [max(1, p.get("rating", 70)) ** 1.5 for p in preferred_players]
             return random.choices(preferred_players, weights=weights)[0]
         elif available_players:
-            weights = [p["rating"] for p in available_players]
+            weights = [max(1, p.get("rating", 70)) for p in available_players]
             return random.choices(available_players, weights=weights)[0]
-        return None
+        return {"name": f"{team_name} Taker {len(taken_penalties) + 1}", "position": "ST", "rating": 70}
 
     def simulate_penalty(taker, is_home_team):
+        if not taker:
+            taker = {"name": "Penalty Taker", "rating": 70}
         # Calculate penalty success probability
-        base_probability = taker["rating"] / 100
+        base_probability = taker.get("rating", 70) / 100
         pressure_factor = random.uniform(0.8, 1.2)  # Pressure can help or hurt
         
         # More pressure in later rounds
         if len(home_penalties) >= 5:
             pressure_factor *= 0.95
         
-        success_probability = base_probability * pressure_factor
+        success_probability = max(0.1, min(0.95, base_probability * pressure_factor))
         
         # Simulate the penalty
         if random.random() < success_probability:
@@ -3030,7 +3117,7 @@ def simulate_penalty_shootout(home, away, home_stats, away_stats):
     for round in range(5):
         # Home team penalty
         print(f"\n{Colors.BOLD}Round {round + 1}:{Colors.RESET}")
-        home_taker = get_penalty_taker(home_stats, [p[0] for p in home_penalties])
+        home_taker = get_penalty_taker(home, home_stats, [p[0] for p in home_penalties])
         scored, message = simulate_penalty(home_taker, True)
         home_penalties.append((home_taker["name"], scored))
         if scored:
@@ -3051,7 +3138,7 @@ def simulate_penalty_shootout(home, away, home_stats, away_stats):
                 return away
         
         # Away team penalty
-        away_taker = get_penalty_taker(away_stats, [p[0] for p in away_penalties])
+        away_taker = get_penalty_taker(away, away_stats, [p[0] for p in away_penalties])
         scored, message = simulate_penalty(away_taker, False)
         away_penalties.append((away_taker["name"], scored))
         if scored:
@@ -3067,7 +3154,7 @@ def simulate_penalty_shootout(home, away, home_stats, away_stats):
         print(f"\n{Colors.BOLD}Sudden Death - Round {round}:{Colors.RESET}")
         
         # Home team penalty
-        home_taker = get_penalty_taker(home_stats, [p[0] for p in home_penalties])
+        home_taker = get_penalty_taker(home, home_stats, [p[0] for p in home_penalties])
         scored, message = simulate_penalty(home_taker, True)
         home_penalties.append((home_taker["name"], scored))
         if scored:
@@ -3077,7 +3164,7 @@ def simulate_penalty_shootout(home, away, home_stats, away_stats):
         time.sleep(2)
         
         # Away team penalty
-        away_taker = get_penalty_taker(away_stats, [p[0] for p in away_penalties])
+        away_taker = get_penalty_taker(away, away_stats, [p[0] for p in away_penalties])
         scored, message = simulate_penalty(away_taker, False)
         away_penalties.append((away_taker["name"], scored))
         if scored:
@@ -3201,7 +3288,7 @@ def play_champions_league(qualified_teams, managed_team=None):
                 print(f"   {Colors.WHITE}Result: {h} {hg} - {ag} {a}{Colors.RESET}")
             if hg==ag:
                 print(f"{Colors.YELLOW}Draw! Going to penalties...{Colors.RESET}")
-                winner = simulate_penalty_shootout(h,a,{}, {})
+                winner = simulate_penalty_shootout(h, a, _get_team_penalty_stats(h), _get_team_penalty_stats(a))
             else:
                 winner = h if hg>ag else a
             winners.append(winner)
@@ -3215,6 +3302,21 @@ def play_champions_league(qualified_teams, managed_team=None):
     return champ
 
 
+def _resolve_league_key(league_name):
+    """Resolve canonical league names to their actual key in real_squads."""
+    if league_name in real_squads:
+        return league_name
+    aliases = {
+        "Serie A": "Serie A Enilive",
+        "Ligue 1": "Ligue 1 McDonald's",
+        "Saudi Pro League": "ROSHN Saudi League",
+    }
+    mapped = aliases.get(league_name)
+    if mapped and mapped in real_squads:
+        return mapped
+    return None
+
+
 def start_champions_league(managed_team):
     # Select qualified teams (top teams from each major league)
     qualified_teams = []
@@ -3223,41 +3325,46 @@ def start_champions_league(managed_team):
     league_spots = {
         "Premier League": 4,
         "LALIGA EA SPORTS": 4,
-        "Serie A": 4,  # Corrected to match real_squads key
+        "Serie A": 4,
         "Bundesliga": 4,
-        "Ligue 1": 2,  # Corrected to match real_squads key
+        "Ligue 1": 2,
         "Eredivisie": 1,
-        "Saudi Pro League": 1  # Corrected to match real_squads key
+        "Saudi Pro League": 1
     }
     
-    # Removed league_name_mapping as it's no longer needed after correcting league_spots
-    # league_name_mapping = {
-    #     "Serie A": "Serie A Enilive",
-    #     "Ligue 1": "Ligue 1 McDonald's",
-    #     "Saudi Pro League": "ROSHN Saudi League"
-    # }
-    
     for league_name, num_spots in league_spots.items():
-        # Use league_name directly as it now matches real_squads keys
-        actual_league_name = league_name
-        if actual_league_name in real_squads:
-            # Get all teams from the league
-            league_teams = list(real_squads[actual_league_name].keys())
-            # Take the specified number of teams
-            qualified_teams.extend(league_teams[:num_spots])
+        actual_league_name = _resolve_league_key(league_name)
+        if actual_league_name:
+            league_teams = list(real_squads.get(actual_league_name, {}).keys())
+            for team in league_teams[:num_spots]:
+                if team not in qualified_teams:
+                    qualified_teams.append(team)
     
-    # Ensure we have exactly 32 teams
+    # Ensure we have up to 32 teams without KeyError or infinite loop
     while len(qualified_teams) > 32:
         qualified_teams.pop()
     while len(qualified_teams) < 32:
-        # Add random teams from major leagues
-        for league_name in ["Premier League", "LALIGA EA SPORTS", "Serie A", "Bundesliga"]: # Corrected league names here too
-            if len(qualified_teams) < 32:
-                teams = list(real_squads[league_name].keys())
-                for team in teams:
-                    if team not in qualified_teams:
+        added_any = False
+        for league_name in ["Premier League", "LALIGA EA SPORTS", "Serie A", "Bundesliga"]:
+            if len(qualified_teams) >= 32:
+                break
+            actual_league_name = _resolve_league_key(league_name)
+            if not actual_league_name:
+                continue
+            teams = list(real_squads.get(actual_league_name, {}).keys())
+            for team in teams:
+                if team not in qualified_teams:
+                    qualified_teams.append(team)
+                    added_any = True
+                    break
+        if not added_any:
+            for league_teams in real_squads.values():
+                for team in league_teams:
+                    if team not in qualified_teams and len(qualified_teams) < 32:
                         qualified_teams.append(team)
-                        break
+                        added_any = True
+            if not added_any:
+                break
     
     # Start the Champions League
     champion = play_champions_league(qualified_teams, managed_team)
@@ -3325,10 +3432,12 @@ def simulate_full_season(managed_team, league):
         new_budget = None
         
         # Calculate team strengths
+        actual_league = _resolve_league_key(league) or league
+        league_clubs = real_squads.get(actual_league, {})
         team_strengths = {}
-        for team in real_squads[league]:
+        for team in league_clubs:
             try:
-                squad = real_squads[league][team]
+                squad = league_clubs[team]
                 if squad:
                     total_rating = sum(p['rating'] for p in squad)
                     team_strengths[team] = total_rating / len(squad)
@@ -3338,7 +3447,7 @@ def simulate_full_season(managed_team, league):
                 team_strengths[team] = 70
         
         # Initialize league table
-        teams = list(real_squads[league].keys())
+        teams = list(league_clubs.keys())
         
         if not teams:
             print(f"{Colors.RED}❌ No teams found in {league} to simulate season!{Colors.RESET}")
@@ -3460,25 +3569,38 @@ def simulate_full_season(managed_team, league):
             # Removed redundant league_name_mapping
             
             for league_name_iter, num_spots in league_spots.items():
-                # Use league_name_iter directly as it now matches real_squads keys
-                if league_name_iter in real_squads:
-                    # Get all teams from the league
-                    league_teams = list(real_squads[league_name_iter].keys())
-                    # Take the specified number of teams
-                    qualified_teams.extend(league_teams[:num_spots])
+                actual_league_name = _resolve_league_key(league_name_iter)
+                if actual_league_name:
+                    league_teams = list(real_squads.get(actual_league_name, {}).keys())
+                    for team in league_teams[:num_spots]:
+                        if team not in qualified_teams:
+                            qualified_teams.append(team)
             
-            # Ensure we have exactly 32 teams
+            # Ensure we have up to 32 teams without KeyError or infinite loop
             while len(qualified_teams) > 32:
                 qualified_teams.pop()
             while len(qualified_teams) < 32:
-                # Add random teams from major leagues
+                added_any = False
                 for league_name in ["Premier League", "LALIGA EA SPORTS", "Serie A", "Bundesliga"]:
-                    if len(qualified_teams) < 32:
-                        cl_teams_for_qualification = list(real_squads[league_name].keys()) # Renamed 'teams' to avoid conflict
-                        for team in cl_teams_for_qualification:
-                            if team not in qualified_teams:
+                    if len(qualified_teams) >= 32:
+                        break
+                    actual_league_name = _resolve_league_key(league_name)
+                    if not actual_league_name:
+                        continue
+                    cl_teams_for_qualification = list(real_squads.get(actual_league_name, {}).keys())
+                    for team in cl_teams_for_qualification:
+                        if team not in qualified_teams:
+                            qualified_teams.append(team)
+                            added_any = True
+                            break
+                if not added_any:
+                    for league_teams in real_squads.values():
+                        for team in league_teams:
+                            if team not in qualified_teams and len(qualified_teams) < 32:
                                 qualified_teams.append(team)
-                                break
+                                added_any = True
+                    if not added_any:
+                        break
             
             # Use quick simulation for Champions League
             cl_winner, cl_progress = quick_simulate_champions_league(qualified_teams, managed_team)
@@ -3599,11 +3721,13 @@ def _career_round_robin(teams, start_date, competition, season_year):
         rotation = [rotation[0]] + [rotation[-1]] + rotation[1:-1]
     fixtures = []
     counter = 1
+    winter_offset_days = 0
     for leg in range(2):
         for round_no, pairings in enumerate(rounds):
-            # Weekend league matchdays, with a winter pause built into the calendar.
-            match_date = start_date + timedelta(days=7 * (round_no + leg * len(rounds)))
-            if match_date.month == 12 and match_date.day >= 20:
+            # Weekend league matchdays, with a cumulative winter pause so later rounds never collide.
+            match_date = start_date + timedelta(days=7 * (round_no + leg * len(rounds)) + winter_offset_days)
+            while match_date.month == 12 and match_date.day >= 20:
+                winter_offset_days += 14
                 match_date += timedelta(days=14)
             for home, away in pairings:
                 if leg:
@@ -3870,18 +3994,37 @@ def _career_advance_ucl(state):
     state["ucl_round"] = next_round
 
 
+def _career_overdue_managed_fixtures(state):
+    today = state["current_date"]
+    return sorted(
+        [
+            f for f in state["fixtures"]
+            if f["date"] <= today and f["status"] == "scheduled" and state["managed_team"] in (f["home"], f["away"])
+        ],
+        key=lambda f: f["date"],
+    )
+
+
+def _career_next_any_fixture(state):
+    upcoming = [f for f in state["fixtures"] if f["status"] == "scheduled"]
+    return min(upcoming, key=lambda f: f["date"]) if upcoming else None
+
+
 def _career_process_date(state, play_managed=True):
     today = state["current_date"]
-    todays = [f for f in state["fixtures"] if f["date"] == today and f["status"] == "scheduled"]
-    managed = [f for f in todays if state["managed_team"] in (f["home"], f["away"])]
-    for fixture in todays:
+    due = [f for f in list(state["fixtures"]) if f["date"] <= today and f["status"] == "scheduled"]
+    managed = sorted(
+        [f for f in due if state["managed_team"] in (f["home"], f["away"])],
+        key=lambda f: f["date"],
+    )
+    for fixture in due:
         if fixture in managed:
             continue
         _career_sim_fixture(state, fixture)
     if managed and play_managed:
         for fixture in managed:
             print(f"\n{Colors.BOLD}{Colors.CYAN}{fixture['competition']} | Matchday {fixture.get('round','')}{Colors.RESET}")
-            print(f"{fixture['home']} vs {fixture['away']}  |  {today}")
+            print(f"{fixture['home']} vs {fixture['away']}  |  {fixture['date']}")
             print("[1] Play match   [2] Quick simulate   [3] Decide later")
             action = input("Choose: ").strip()
             if action == "1":
@@ -3890,7 +4033,8 @@ def _career_process_date(state, play_managed=True):
                 _career_sim_fixture(state, fixture)
             else:
                 return False
-    state["processed_days"].append(today)
+    if today not in state["processed_days"]:
+        state["processed_days"].append(today)
     return True
 
 
@@ -3941,7 +4085,13 @@ def _career_next_fixture(state):
 def _career_advance(state, days):
     from datetime import date, timedelta
     advanced = 0
+    if _career_overdue_managed_fixtures(state):
+        print("Calendar paused on your matchday. Play or simulate the fixture before advancing.")
+        return
     for _ in range(days):
+        if _career_overdue_managed_fixtures(state):
+            print("Calendar paused on your matchday. Play or simulate the fixture before advancing.")
+            break
         current = date.fromisoformat(state["current_date"])
         state["current_date"] = (current + timedelta(days=1)).isoformat()
         advanced += 1
@@ -4070,10 +4220,15 @@ def manager_mode(load_save=False):
             _career_advance(career_state, 1)
         elif choice == "4":
             upcoming = _career_next_fixture(career_state)
+            if not upcoming:
+                upcoming = _career_next_any_fixture(career_state)
             if upcoming:
                 from datetime import date
                 gap = (date.fromisoformat(upcoming["date"]) - date.fromisoformat(career_state["current_date"])).days
-                _career_advance(career_state, max(0, gap))
+                if gap <= 0:
+                    _career_process_date(career_state, play_managed=True)
+                else:
+                    _career_advance(career_state, gap)
             else:
                 print("All scheduled fixtures have been completed.")
         elif choice == "5":
@@ -4211,7 +4366,7 @@ def view_other_teams():
                         
                         # Show team statistics
                         print(f"\n{Colors.BOLD}{Colors.CYAN}Team Statistics:{Colors.RESET}")
-                        avg_rating = sum(p['rating'] for p in squad) / len(squad)
+                        avg_rating = sum(p['rating'] for p in squad) / len(squad) if squad else 0.0
                         print(f"Average Rating: {Colors.YELLOW}{avg_rating:.1f}{Colors.RESET}")
                         print(f"Squad Size: {Colors.YELLOW}{len(squad)}{Colors.RESET}")
                         
@@ -4393,7 +4548,8 @@ def apply_season_growth(squad, managed_team_name, managed_team_league):
         # Create a new player dictionary with all attributes
         updated_player = player.copy()
         
-        # Store previous rating for comparison
+        # Store previous rating for comparison (defensively coerce any float ratings to int)
+        updated_player['rating'] = int(round(updated_player['rating']))
         old_rating = updated_player['rating']
         
         # Increase age
@@ -4415,9 +4571,10 @@ def apply_season_growth(squad, managed_team_name, managed_team_league):
             updated_player['potential'] = generate_player_potential(updated_player)
         
         # Calculate growth based on age and potential
-        age = updated_player['age']
-        current_rating = updated_player['rating']
-        potential = updated_player['potential']
+        age = int(updated_player['age'])
+        current_rating = int(round(updated_player['rating']))
+        potential = int(round(updated_player['potential']))
+        updated_player['potential'] = potential
         
         # Calculate gap to potential
         rating_to_potential = potential - current_rating
@@ -4492,7 +4649,9 @@ def apply_season_growth(squad, managed_team_name, managed_team_league):
                 # Can decline more significantly if far below potential and older, or just generally declining
                 growth_lower_bound = min(growth_lower_bound, max(-5, rating_to_potential)) # Decline by at least -5 or up to rating_to_potential if more negative
 
-            # Final check to ensure valid range for random.randint
+            # Final check to ensure valid integer range for random.randint
+            growth_lower_bound = int(round(growth_lower_bound))
+            growth_upper_bound = int(round(growth_upper_bound))
             if growth_lower_bound > growth_upper_bound:
                 growth_lower_bound = growth_upper_bound # Set bounds equal if inverted
 
@@ -4917,6 +5076,9 @@ def handle_transfer_request(player, requesting_club, squad, managed_team):
         elif choice == "3":
             try:
                 counter = float(input("\nEnter your counter-offer (in millions): ")) * 1000000
+                if counter <= 0:
+                    print("\n❌ Counter-offer must be greater than 0!")
+                    continue
                 if counter <= player_value * 1.5:  # Club will consider reasonable counter-offers
                     if random.random() < (player_value / counter):  # Higher chance to accept if closer to value
                         print(f"\n✅ {requesting_club} accepts your counter-offer!")

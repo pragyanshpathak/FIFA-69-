@@ -577,10 +577,19 @@ def sell_squad_player(
         return False, budget, "Cannot sell below 11 squad players."
     sold = squad.pop(idx)
     fee = mm.calculate_player_value(sold) * random.uniform(0.85, 1.15)
-    others = [t for t in mm.real_squads[league].keys() if t != managed_team]
-    buyer = random.choice(others) if others else managed_team
-    if buyer != managed_team:
-        mm.real_squads[league][buyer].append(sold)
+    others = [(league, t) for t in mm.real_squads.get(league, {}).keys() if t != managed_team]
+    if not others:
+        others = [
+            (lg, t)
+            for lg, clubs in mm.real_squads.items()
+            for t in clubs.keys()
+            if t != managed_team
+        ]
+    if others:
+        buyer_league, buyer = random.choice(others)
+        mm.real_squads[buyer_league][buyer].append(sold)
+    else:
+        buyer = "Free Agent"
     new_budget = round(budget + fee / 1_000_000, 2)
     return True, new_budget, f"Sold {sold['name']} to {buyer} for ${fee/1e6:.2f}M!"
 
