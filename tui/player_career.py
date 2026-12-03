@@ -26,6 +26,11 @@ import football as fb
 from tui import helpers
 
 
+def _select_value(val: Any, default: str) -> str:
+    """Return string value from a Select widget, guarding against Textual's Select.NULL sentinel."""
+    return str(val) if val is not Select.NULL and val else default
+
+
 class QuickMatchScreen(Screen):
     """Head-to-head quick showdown screen."""
 
@@ -354,8 +359,8 @@ class PlayerCareerScreen(Screen):
             feed.write("[bold yellow]Career season limit reached! You can review stats or exit.[/]")
             return
 
-        t1 = str(self.query_one("#pc-train-1", Select).value or "1")
-        t2 = str(self.query_one("#pc-train-2", Select).value or "3")
+        t1 = _select_value(self.query_one("#pc-train-1", Select).value, "1")
+        t2 = _select_value(self.query_one("#pc-train-2", Select).value, "3")
 
         res1 = helpers.simulate_player_season_step(
             self.p1,

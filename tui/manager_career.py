@@ -28,6 +28,11 @@ import stadiums as st
 from tui import helpers
 
 
+def _select_value(val: Any, default: str) -> str:
+    """Return string value from a Select widget, guarding against Textual's Select.NULL sentinel."""
+    return str(val) if val is not Select.NULL and val else default
+
+
 class ManagerSetupScreen(Screen):
     """Select country/league/club for a new career or load an existing save."""
 
@@ -103,7 +108,7 @@ class ManagerSetupScreen(Screen):
         )
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.value is Select.BLANK:
+        if event.value is Select.NULL:
             return
         sid = event.select.id
         if sid == "mm-country":
@@ -112,7 +117,7 @@ class ManagerSetupScreen(Screen):
             self._populate_clubs(str(event.value))
         elif sid == "mm-club":
             lg = self.query_one("#mm-league", Select).value
-            if lg is not Select.BLANK:
+            if lg is not Select.NULL:
                 self._update_club_preview(str(lg), str(event.value))
 
     def _refresh_saves(self) -> None:
@@ -141,7 +146,7 @@ class ManagerSetupScreen(Screen):
         elif bid == "mm-start-btn":
             lg = self.query_one("#mm-league", Select).value
             club = self.query_one("#mm-club", Select).value
-            if lg is Select.BLANK or club is Select.BLANK:
+            if lg is Select.NULL or club is Select.NULL:
                 return
             career_data = helpers.create_new_manager_career(str(lg), str(club))
             self.app.push_screen(ManagerDashboardScreen(career_data))
@@ -557,7 +562,7 @@ class ManagerDashboardScreen(Screen):
             )
 
     def _refresh_standings(self) -> None:
-        mode = str(self.query_one("#standings-comp-select", Select).value or "league")
+        mode = _select_value(self.query_one("#standings-comp-select", Select).value, "league")
         table = self.query_one("#standings-table", DataTable)
         table.clear(columns=True)
         if mode in ("league", "ucl_table"):
@@ -610,7 +615,7 @@ class ManagerDashboardScreen(Screen):
 
     def _refresh_transfers(self) -> None:
         query = self.query_one("#tr-search", Input).value.strip().lower()
-        pos_filter = str(self.query_one("#tr-pos-filter", Select).value or "ALL")
+        pos_filter = _select_value(self.query_one("#tr-pos-filter", Select).value, "ALL")
         self._filtered_pool = [
             p for p in self._transfer_pool
             if (pos_filter == "ALL" or p["position"] == pos_filter)
@@ -717,7 +722,7 @@ class ManagerDashboardScreen(Screen):
     def _refresh_world_squad(self) -> None:
         lg = self.query_one("#wt-league", Select).value
         club = self.query_one("#wt-club", Select).value
-        if lg is Select.BLANK or club is Select.BLANK:
+        if lg is Select.NULL or club is Select.NULL:
             return
         squad = mm.real_squads.get(str(lg), {}).get(str(club), [])
         avg = sum(p.get("rating", 0) for p in squad) / max(1, len(squad))
@@ -825,7 +830,7 @@ class ManagerDashboardScreen(Screen):
             self._refresh_transfers()
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.value is Select.BLANK:
+        if event.value is Select.NULL:
             return
         sid = event.select.id
         if sid == "standings-comp-select":
@@ -872,7 +877,7 @@ class ManagerDashboardScreen(Screen):
         elif bid == "btn-swap-xi":
             out_name = self.query_one("#sq-out-select", Select).value
             in_name = self.query_one("#sq-in-select", Select).value
-            if out_name is Select.BLANK or in_name is Select.BLANK:
+            if out_name is Select.NULL or in_name is Select.NULL:
                 self.notify("Select both a Starting XI player and a Bench player.", severity="warning")
                 return
             p_out = next((p for p in self.squad if p["name"] == out_name), None)
@@ -911,7 +916,7 @@ class ManagerDashboardScreen(Screen):
             self.app.push_screen(BuyPlayerModal(target, self.budget), _after_buy)
         elif bid == "btn-sell-player":
             pname = self.query_one("#tr-sell-select", Select).value
-            if pname is Select.BLANK:
+            if pname is Select.NULL:
                 self.notify("Select a player to sell.", severity="warning")
                 return
             ok, new_budget, msg = helpers.sell_squad_player(
@@ -980,7 +985,7 @@ class ManagerDashboardScreen(Screen):
         elif bid == "btn-sc-assign":
             scouts = mm._get_team_scouts(self.managed_team, self.league)
             idx = self.query_one("#sc-table", DataTable).cursor_row
-            region = str(self.query_one("#sc-region", Select).value or mm.scouting_regions[0])
+            region = _select_value(self.query_one("#sc-region", Select).value, mm.scouting_regions[0])
             if idx < 0 or idx >= len(scouts):
                 self.notify("Select a scout first.", severity="warning")
                 return
@@ -1056,7 +1061,7 @@ class ManagerDashboardScreen(Screen):
                 self.notify(f"Stadium renamed to {new_name}!", severity="information")
                 self._refresh_stadium()
         elif bid == "st-shape-btn":
-            shape = str(self.query_one("#st-shape-select", Select).value or st.stand_shapes[0])
+            shape = _select_value(self.query_one("#st-shape-select", Select).value, st.stand_shapes[0])
             st.get_or_create_stadium(self.managed_team)["stand_shape"] = shape
             self.notify(f"Stand shape set to {shape}.", severity="information")
             self._refresh_stadium()
