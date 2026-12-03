@@ -16,11 +16,11 @@ from typing import Any
 
 from rich.markup import escape as escape_markup
 
-import football as fb
-import manager_mode_career_3 as mm
-import safe_io
-import stadiums as st
-from stadium_components import Lighting, Roof, Scoreboard, Stand
+from prag_game import football as fb
+from prag_game import manager_mode_career_3 as mm
+from prag_game import safe_io
+from prag_game import stadiums as st
+from prag_game.stadium_components import Lighting, Roof, Scoreboard, Stand
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 

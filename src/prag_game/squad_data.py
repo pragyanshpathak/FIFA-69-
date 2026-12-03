@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-SQUADS_JSON_PATH = Path(__file__).resolve().parent / "data" / "real_squads.json"
+from prag_game.paths import SQUADS_JSON_PATH
 
 
 def load_real_squads(path: Path | None = None) -> dict[str, dict[str, list[dict[str, Any]]]]:

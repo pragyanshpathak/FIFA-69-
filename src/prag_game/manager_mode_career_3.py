@@ -12,7 +12,7 @@ FORMATIONS = (
 )
 
 import random
-from squad_data import load_real_squads
+from prag_game.squad_data import load_real_squads
 real_squads = load_real_squads()
 import time
 import json
@@ -20,10 +20,10 @@ import os
 from datetime import datetime
 import copy # Added for deep copy functionality
 import string
-from colors import Colors
-from stadiums import view_stadium
+from prag_game.colors import Colors
+from prag_game.stadiums import view_stadium
 import hashlib
-import safe_io
+from prag_game import safe_io
 
 
 

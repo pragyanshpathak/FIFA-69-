@@ -1,8 +1,8 @@
 import json
 import unittest
 
-import real_squads as rs_compat
-import squad_data
+from prag_game import real_squads as rs_compat
+from prag_game import squad_data
 
 
 class SquadDataTests(unittest.TestCase):

@@ -1,10 +1,10 @@
-from football import (
+from prag_game.football import (
     Player,
     delay_print,
     host_game,
     multiplayer_loop_host,
 )
-from net_protocol import (
+from prag_game.net.protocol import (
     AuthenticationError,
     PeerDisconnectedError,
     ProtocolError,

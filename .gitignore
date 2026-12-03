@@ -8,6 +8,17 @@ __pycache__/
 venv/
 env/
 
+# Build & packaging artifacts
+dist/
+build/
+*.egg-info/
+
+# Test, lint & type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
 # IDE & OS files
 .vscode/
 .idea/
@@ -21,3 +32,4 @@ Thumbs.db
 *_backup.json
 *_career_log.json
 saves/
+docs/

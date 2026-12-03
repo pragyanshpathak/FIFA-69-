@@ -10,10 +10,11 @@ from unittest import mock
 from rich.markup import escape as escape_markup
 from rich.text import Text
 
-import football as fb
-import manager_mode_career_3 as mm
-import safe_io
-from tui import helpers
+from prag_game import football as fb
+from prag_game import manager_mode_career_3 as mm
+from prag_game import safe_io
+from prag_game.paths import ASSETS_DIR
+from prag_game.tui import helpers
 
 
 class SaveNameSanitizationTests(unittest.TestCase):
@@ -227,8 +228,7 @@ class FootballAndManagerSaveSecurityTests(unittest.TestCase):
                 logo = fb.ensure_local_logo_copy()
                 self.assertFalse((Path(tmpdir) / "assets").exists())
                 if logo is not None:
-                    expected_root = Path(fb.__file__).resolve().parent / "assets"
-                    self.assertTrue(Path(logo).resolve().is_relative_to(expected_root))
+                    self.assertTrue(Path(logo).resolve().is_relative_to(ASSETS_DIR.resolve()))
             finally:
                 os.chdir(orig_cwd)
 
@@ -321,7 +321,7 @@ class FootballMainImportNarrowingTests(unittest.TestCase):
         orig_import = __import__
 
         def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
-            if name == "tui.app":
+            if name == "prag_game.tui.app":
                 err = ModuleNotFoundError("No module named 'some_other_dep'")
                 err.name = "some_other_dep"
                 raise err
@@ -336,8 +336,8 @@ class FootballMainImportNarrowingTests(unittest.TestCase):
 class TuiSecurityPilotTests(unittest.IsolatedAsyncioTestCase):
     async def test_tui_rejects_traversal_save_and_renders_markup_injection_safely(self):
         from textual.widgets import Static
-        from tui.app import FootballApp
-        from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen
+        from prag_game.tui.app import FootballApp
+        from prag_game.tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen
 
         with tempfile.TemporaryDirectory() as tmpdir:
             with mock.patch.dict(os.environ, {"PRAG_GAME_SAVE_DIR": tmpdir}):

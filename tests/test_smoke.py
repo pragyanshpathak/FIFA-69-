@@ -1,5 +1,6 @@
-import py_compile
 import pathlib
+import py_compile
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -7,22 +8,17 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 class SmokeTests(unittest.TestCase):
     def test_all_primary_modules_compile(self):
-        modules = [
-            "colors.py",
-            "stadium_components.py",
-            "stadiums.py",
-            "career_calendar.py",
-            "football.py",
-            "manager_mode_career_3.py",
-            "host.py",
-            "join.py",
-        ]
-        for mod in modules:
-            with self.subTest(module=mod):
-                py_compile.compile(str(ROOT / mod), doraise=True)
+        pkg_files = sorted((ROOT / "src" / "prag_game").rglob("*.py"))
+        self.assertGreater(len(pkg_files), 10)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for mod_path in pkg_files:
+                rel = mod_path.relative_to(ROOT)
+                with self.subTest(module=str(rel)):
+                    cfile = pathlib.Path(tmpdir) / f"{rel.as_posix().replace('/', '_')}.pyc"
+                    py_compile.compile(str(mod_path), cfile=str(cfile), doraise=True)
 
     def test_player_simulation_and_serialization(self):
-        import football
+        from prag_game import football
 
         p = football.Player("Test Striker")
         d = p.to_dict()
@@ -37,20 +33,22 @@ class SmokeTests(unittest.TestCase):
         self.assertGreaterEqual(assists, 0)
 
     def test_stadium_persistence_and_team_normalization(self):
-        import stadiums
-        import manager_mode_career_3 as mm
+        from prag_game import manager_mode_career_3 as mm
+        from prag_game import stadiums
 
         self.assertIn("Man Utd", stadiums.stadiums)
-        custom = stadiums.get_or_create_stadium("Test FC")
-        custom["name"] = "Test Arena"
-        self.assertEqual(stadiums.get_or_create_stadium("Test FC")["name"], "Test Arena")
-        stadiums.stadiums.pop("Test FC", None)
+        try:
+            custom = stadiums.get_or_create_stadium("Test FC")
+            custom["name"] = "Test Arena"
+            self.assertEqual(stadiums.get_or_create_stadium("Test FC")["name"], "Test Arena")
+        finally:
+            stadiums.stadiums.pop("Test FC", None)
 
         self.assertEqual(mm.normalize_team_name("Manchester United"), "Man Utd")
         self.assertEqual(mm.normalize_team_name("Tottenham Hotspur"), "Spurs")
 
     def test_career_calendar_round_robin(self):
-        import career_calendar
+        from prag_game import career_calendar
 
         teams = ["Alpha FC", "Beta FC", "Gamma FC", "Delta FC"]
         state = career_calendar.init_calendar_state(teams, "Test League", "Alpha FC", 2026)

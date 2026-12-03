@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prag-game"
+version = "0.1.0"
+description = "A terminal-based Python football simulation featuring Player Career Mode and Manager Career Mode 3.0."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=8.2.0,<9.0.0",
+]
+
+[project.scripts]
+prag-game = "prag_game.football:main"
+prag-tui = "prag_game.tui.app:main"
+prag-host = "prag_game.net.host:run_host_mode"
+prag-join = "prag_game.net.join:run_join_mode"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prag_game"]

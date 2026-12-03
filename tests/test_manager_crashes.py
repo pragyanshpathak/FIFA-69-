@@ -8,9 +8,9 @@ from unittest.mock import patch
 from textual.app import App
 from textual.widgets import Select
 
-import manager_mode_career_3 as mm
-from tui import helpers
-from tui.manager_career import ManagerDashboardScreen
+from prag_game import manager_mode_career_3 as mm
+from prag_game.tui import helpers
+from prag_game.tui.manager_career import ManagerDashboardScreen
 
 
 class _DashboardTestApp(App):

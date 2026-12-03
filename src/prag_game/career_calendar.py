@@ -1,6 +1,6 @@
 import datetime
 import random
-from colors import Colors
+from prag_game.colors import Colors
 
 
 MONTH_NAMES = [

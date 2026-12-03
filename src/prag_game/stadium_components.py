@@ -1,4 +1,4 @@
-from colors import Colors
+from prag_game.colors import Colors
 
 # A new file to define the stadium components that can be attached or detached.
 # This will allow for a more modular and customizable stadium-building experience.

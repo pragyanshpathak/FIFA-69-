@@ -23,8 +23,8 @@ from textual.widgets import (
     TabPane,
 )
 
-import football as fb
-from tui import helpers
+from prag_game import football as fb
+from prag_game.tui import helpers
 
 
 def _select_value(val: Any, default: str) -> str:

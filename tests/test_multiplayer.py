@@ -10,9 +10,9 @@ import time
 import unittest
 from unittest import mock
 
-import football
-import join as join_mod
-import net_protocol as proto
+from prag_game import football
+from prag_game.net import join as join_mod
+from prag_game.net import protocol as proto
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -36,10 +36,10 @@ def _socketpair_loopback(timeout: float = 5.0) -> tuple[socket.socket, socket.so
 class MultiplayerProtocolTests(unittest.TestCase):
     def test_no_pickle_imports_in_networking_modules(self):
         target_files = [
-            "football.py",
-            "host.py",
-            "join.py",
-            "net_protocol.py",
+            "src/prag_game/football.py",
+            "src/prag_game/net/host.py",
+            "src/prag_game/net/join.py",
+            "src/prag_game/net/protocol.py",
         ]
         for rel_path in target_files:
             with self.subTest(file=rel_path):
@@ -258,7 +258,7 @@ class MultiplayerProtocolTests(unittest.TestCase):
             except Exception as exc:
                 host_result["error"] = exc
 
-        with mock.patch("football.start_lan_broadcast") as mock_broadcast:
+        with mock.patch("prag_game.football.start_lan_broadcast") as mock_broadcast:
             t = threading.Thread(target=run_host)
             t.start()
             self.assertTrue(ready.wait(timeout=5.0))
@@ -378,9 +378,9 @@ class MultiplayerProtocolTests(unittest.TestCase):
                 return next(host_inputs)
 
             with (
-                mock.patch("football.simulate_season", side_effect=fake_simulate),
-                mock.patch("football.show_rivalry"),
-                mock.patch("football.delay_print"),
+                mock.patch("prag_game.football.simulate_season", side_effect=fake_simulate),
+                mock.patch("prag_game.football.show_rivalry"),
+                mock.patch("prag_game.football.delay_print"),
                 mock.patch("builtins.input", side_effect=routed_input),
             ):
                 th = threading.Thread(target=run_host_loop)
@@ -439,9 +439,9 @@ class MultiplayerProtocolTests(unittest.TestCase):
                     return next(answers)
 
             with (
-                mock.patch("football.simulate_season", side_effect=fake_simulate),
-                mock.patch("football.show_rivalry"),
-                mock.patch("football.delay_print"),
+                mock.patch("prag_game.football.simulate_season", side_effect=fake_simulate),
+                mock.patch("prag_game.football.show_rivalry"),
+                mock.patch("prag_game.football.delay_print"),
                 mock.patch("builtins.input", side_effect=next_answer),
             ):
                 th = threading.Thread(target=host_side)

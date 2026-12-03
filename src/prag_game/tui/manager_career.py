@@ -24,10 +24,10 @@ from textual.widgets import (
     TabPane,
 )
 
-import manager_mode_career_3 as mm
-import safe_io
-import stadiums as st
-from tui import helpers
+from prag_game import manager_mode_career_3 as mm
+from prag_game import safe_io
+from prag_game import stadiums as st
+from prag_game.tui import helpers
 
 
 def _select_value(val: Any, default: str) -> str:

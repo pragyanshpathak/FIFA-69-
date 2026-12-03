@@ -7,12 +7,13 @@ from pathlib import Path
 import shutil
 import sys
 
-import safe_io
+from prag_game import safe_io
+from prag_game.paths import ASSETS_DIR
 
 def _configure_console_encoding():
     safe_io.configure_console_encoding()
 
-from manager_mode_career_3 import main as manager_mode_main
+from prag_game.manager_mode_career_3 import main as manager_mode_main
 
 
 player1 = None
@@ -1033,7 +1034,7 @@ import json
 
 
 import socket
-from net_protocol import (
+from prag_game.net.protocol import (
     AuthenticationError,
     DEFAULT_SOCKET_TIMEOUT,
     DISCOVERY_MAGIC,
@@ -1395,26 +1396,19 @@ def show_ai_comparisons(player1, player2, ai_rivals):
 
 def get_logo_path():
     """Return the first existing logo path."""
-    base_dir = os.path.dirname(os.path.abspath(__file__))
     candidate_paths = [
-        os.path.join(base_dir, "assets", "game_logo.png"),
-        os.path.join(base_dir, "assets", "football_game_logo.png"),
-        os.path.join(base_dir, "assets", "logo.png"),
-        os.path.join("assets", "game_logo.png"),
+        ASSETS_DIR / "game_logo.png",
+        ASSETS_DIR / "football_game_logo.png",
+        ASSETS_DIR / "logo.png",
     ]
     for path in candidate_paths:
-        if os.path.exists(path):
-            return path
+        if path.is_file():
+            return str(path)
     return None
 
 def ensure_local_logo_copy():
-    """Resolve the packaged logo asset relative to this module without copying into CWD."""
-    assets_dir = Path(__file__).resolve().parent / "assets"
-    for candidate_name in ("game_logo.png", "football_game_logo.png", "logo.png"):
-        candidate = assets_dir / candidate_name
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    """Resolve the packaged logo asset from ASSETS_DIR without copying into CWD."""
+    return get_logo_path()
 
 def display_logo():
     """Display logo image path and keep terminal-friendly fallback."""
@@ -1606,7 +1600,7 @@ def main(cli_only=False):
     _configure_console_encoding()
     if not cli_only and "--cli" not in sys.argv:
         try:
-            from tui.app import main as tui_main
+            from prag_game.tui.app import main as tui_main
             tui_main()
             return
         except ModuleNotFoundError as exc:

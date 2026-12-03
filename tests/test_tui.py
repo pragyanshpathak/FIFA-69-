@@ -5,10 +5,10 @@ from unittest import mock
 
 from textual.widgets import DataTable, Select, Static
 
-import stadiums as st
-from tui.app import FootballApp
-from tui.manager_career import BuyPlayerModal, ManagerDashboardScreen, ManagerSetupScreen
-from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
+from prag_game import stadiums as st
+from prag_game.tui.app import FootballApp
+from prag_game.tui.manager_career import BuyPlayerModal, ManagerDashboardScreen, ManagerSetupScreen
+from prag_game.tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
 
 class TextualPilotTests(unittest.IsolatedAsyncioTestCase):

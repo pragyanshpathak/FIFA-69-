@@ -19,8 +19,8 @@ The module is still fully ANSI‑only – no third‑party libraries required.
 
 import random
 from typing import Dict, Tuple, Optional
-from colors import Colors
-from stadium_components import Stand, Roof, Lighting, Scoreboard
+from prag_game.colors import Colors
+from prag_game.stadium_components import Stand, Roof, Lighting, Scoreboard
 
 
 # -----------------------------------------------------------

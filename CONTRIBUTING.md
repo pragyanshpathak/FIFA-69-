@@ -11,14 +11,15 @@ Contributions are welcome! To contribute to this repository:
    ```bash
    git checkout -b feat/your-feature-name
    ```
-3. **Make your changes** and verify everything compiles and passes tests:
+3. **Sync your environment and run verification checks**:
    ```bash
-   python -m py_compile football.py manager_mode_career_3.py stadiums.py stadium_components.py career_calendar.py colors.py host.py join.py
-   python -m unittest discover -s tests -v
+   uv sync
+   uv run python -B -m compileall -q src tests scripts
+   uv run python -B -m unittest discover -s tests -v
    ```
-4. **Commit and push** your branch:
+4. **Stage and commit your changes** (stage explicit files rather than `git add .` so local runtime artifacts are never accidentally included):
    ```bash
-   git add .
+   git add <changed-files>
    git commit -m "Describe your change"
    git push -u origin feat/your-feature-name
    ```

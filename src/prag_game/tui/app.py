@@ -9,8 +9,8 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Button, Footer, Header, Label, Static
 
-from tui.manager_career import ManagerSetupScreen
-from tui.player_career import PlayerCareerSetupScreen, QuickMatchScreen
+from prag_game.tui.manager_career import ManagerSetupScreen
+from prag_game.tui.player_career import PlayerCareerSetupScreen, QuickMatchScreen
 
 CSS_PATH = pathlib.Path(__file__).resolve().parent / "styles.tcss"
 
