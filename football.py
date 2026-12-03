@@ -1022,147 +1022,281 @@ import json
 
 
 import socket
-import pickle
+from net_protocol import (
+    AuthenticationError,
+    DEFAULT_SOCKET_TIMEOUT,
+    DISCOVERY_MAGIC,
+    DISCOVERY_PORT,
+    PROTOCOL_VERSION,
+    PeerDisconnectedError,
+    ProtocolError,
+    apply_player_state,
+    deserialize_player,
+    parse_discovery_packet,
+    recv_message,
+    sanitize_chat_text,
+    send_message,
+    serialize_player,
+    verify_pin,
+)
 
-def host_game(player1):
-    HOST = '0.0.0.0'
-    PORT = 9999
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.bind((HOST, PORT))
-    server.listen(1)
-    print("🌐 Waiting for Player 2 to connect...")
 
-    conn, addr = server.accept()
-   
+def host_game(
+    player1,
+    host="127.0.0.1",
+    port=9999,
+    pin="",
+    allow_lan=False,
+    accept_timeout=None,
+    socket_timeout=DEFAULT_SOCKET_TIMEOUT,
+    on_listen=None,
+):
+    bind_host = "0.0.0.0" if (allow_lan and host == "127.0.0.1") else host
+    should_broadcast = bool(
+        allow_lan or bind_host not in ("127.0.0.1", "localhost", "::1")
+    )
 
-    print(f"✅ Player 2 connected from {addr}")
+    stop_event = None
+    broadcast_thread = None
 
-    # Send Player 1
-    conn.sendall(pickle.dumps(player1.to_dict()))
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind((bind_host, port))
+        server.listen(1)
+        actual_port = server.getsockname()[1]
 
-    # Receive Player 2
-    data = conn.recv(4096)
-    player2 = Player.from_dict(pickle.loads(data))
+        if accept_timeout is not None:
+            server.settimeout(accept_timeout)
 
-    return conn, player2
+        if on_listen is not None:
+            on_listen((bind_host, actual_port))
 
-def join_game(ip=None):
+        print(f"🌐 Waiting for Player 2 to connect on {bind_host}:{actual_port}...")
+
+        if should_broadcast:
+            stop_event = threading.Event()
+            broadcast_thread = start_lan_broadcast(
+                port=actual_port,
+                stop_event=stop_event,
+                host_name=getattr(player1, "name", ""),
+            )
+
+        try:
+            conn, addr = server.accept()
+        finally:
+            if stop_event is not None:
+                stop_event.set()
+            if broadcast_thread is not None:
+                broadcast_thread.join(timeout=1.0)
+
+    conn.settimeout(socket_timeout)
+    try:
+        print(f"✅ Player 2 connected from {addr}")
+
+        _, handshake_payload = recv_message(conn, expected_types=("handshake",))
+        provided_pin = handshake_payload.get("pin", "")
+        if not verify_pin(pin, provided_pin):
+            send_message(conn, "handshake", {"ok": False, "error": "Invalid PIN"})
+            raise AuthenticationError("Client provided an invalid session PIN.")
+
+        send_message(
+            conn,
+            "handshake",
+            {"ok": True, "player": serialize_player(player1)},
+        )
+
+        _, state_payload = recv_message(conn, expected_types=("state",))
+        player2 = deserialize_player(state_payload.get("player"), player_cls=Player)
+        return conn, player2
+    except Exception:
+        conn.close()
+        raise
+
+
+def join_game(
+    ip=None,
+    port=9999,
+    pin="",
+    player2=None,
+    player_name=None,
+    socket_timeout=DEFAULT_SOCKET_TIMEOUT,
+):
     if not ip:
-        ip = input("Enter the host IP address: ")
+        ip = input("Enter the host IP address (default 127.0.0.1): ").strip() or "127.0.0.1"
 
-    PORT = 9999
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    client.connect((ip, PORT))
-    print("✅ Connected to host.")
+    client.settimeout(socket_timeout)
+    try:
+        client.connect((ip, port))
+        print(f"✅ Connected to host {ip}:{port}.")
 
-    # Receive Player 1
-    data = client.recv(4096)
-    player1 = Player.from_dict(pickle.loads(data))
+        send_message(client, "handshake", {"pin": pin})
+        _, handshake_resp = recv_message(client, expected_types=("handshake",))
+        if not handshake_resp.get("ok"):
+            raw_err = handshake_resp.get("error")
+            err = sanitize_chat_text(raw_err if isinstance(raw_err, str) else "Handshake rejected")
+            raise AuthenticationError(err or "Handshake rejected")
 
-    # Create and send Player 2
-    name = input("Enter your name for Player 2: ")
-    player2 = Player(name)
-    client.sendall(pickle.dumps(player2.to_dict()))
+        player1 = deserialize_player(handshake_resp.get("player"), player_cls=Player)
 
-    return client, player1, player2
+        if player2 is None:
+            if player_name is None:
+                player_name = input("Enter your name for Player 2: ").strip()
+            safe_name = sanitize_chat_text(player_name or "Player 2", max_length=64).strip() or "Player 2"
+            player2 = Player(safe_name)
 
-
-    
-
-def multiplayer_loop_host(conn, player1, player2, log1, log2):
-    while True:
-        delay_print("🔁 Simulating next season (host)...")
-        simulate_season(player1)
-
-        conn.sendall(pickle.dumps(player1.to_dict()))
-        data = conn.recv(4096)
-        player2.__dict__.update(pickle.loads(data))
-
-        show_rivalry(player1, player2)
-
-        log1.append({
-            "age": player1.age,
-            "goals": player1.goals,
-            "assists": player1.assists,
-            "skill": player1.skill,
-            "fame": player1.fame,
-            "club": player1.club
-        })
-
-        log2.append({
-            "age": player2.age,
-            "goals": player2.goals,
-            "assists": player2.assists,
-            "skill": player2.skill,
-            "fame": player2.fame,
-            "club": player2.club
-        })
-
-        save_game(player1, player2, log1, log2)
-
-        if player1.age >= 40 or player2.age >= 40:
-            delay_print("🏁 Career ended.")
-            break
-
-        cont = input("Continue to next season? (y/n): ").strip().lower()
-        if cont != 'y':
-            break
-        # After show_rivalry(...) and log appending
-        msg = input("💬 Send a message to your rival: ").strip()
-        conn.sendall(msg.encode())
-
-        reply = conn.recv(1024).decode()
-        delay_print(f"📨 {player2.name} says: {reply}", color="cyan")
+        send_message(client, "state", {"player": serialize_player(player2)})
+        return client, player1, player2
+    except Exception:
+        client.close()
+        raise
 
 
-
-def multiplayer_loop_client(client, player1, player2, log1, log2):
-    while True:
-        delay_print("⏳ Waiting for host's season results...")
-        data = client.recv(4096)
-        player1.__dict__.update(pickle.loads(data))
-
-        delay_print("🕹️ Simulating your season...")
-        simulate_season(player2)
-
-        client.sendall(pickle.dumps(player2.to_dict()))
-        show_rivalry(player1, player2)
-
-        # In client loop
-        msg = client.recv(1024).decode()
-        delay_print(f"📨 {player1.name} says: {msg}", color="cyan")
-
-        reply = input("💬 Reply to your rival: ").strip()
-        client.sendall(reply.encode())
+def _append_multiplayer_logs(player1, player2, log1, log2):
+    log1.append({
+        "age": player1.age,
+        "goals": player1.goals,
+        "assists": player1.assists,
+        "skill": player1.skill,
+        "fame": player1.fame,
+        "club": player1.club,
+    })
+    log2.append({
+        "age": player2.age,
+        "goals": player2.goals,
+        "assists": player2.assists,
+        "skill": player2.skill,
+        "fame": player2.fame,
+        "club": player2.club,
+    })
 
 
-        log1.append({
-            "age": player1.age,
-            "goals": player1.goals,
-            "assists": player1.assists,
-            "skill": player1.skill,
-            "fame": player1.fame,
-            "club": player1.club
-        })
+def multiplayer_loop_host(
+    conn,
+    player1,
+    player2,
+    log1,
+    log2,
+    *,
+    enable_chat=True,
+    save_fn=None,
+):
+    try:
+        while player1.age < 40 and player2.age < 40:
+            delay_print("🔁 Simulating next season (host)...")
+            simulate_season(player1)
 
-        log2.append({
-            "age": player2.age,
-            "goals": player2.goals,
-            "assists": player2.assists,
-            "skill": player2.skill,
-            "fame": player2.fame,
-            "club": player2.club
-        })
+            send_message(conn, "state", {"player": serialize_player(player1)})
 
-        save_game(player1, player2, log1, log2)
+            msg_type, payload = recv_message(conn, expected_types=("state", "quit"))
+            if msg_type == "quit":
+                delay_print("🏁 Peer ended the multiplayer session.")
+                break
+            apply_player_state(player2, payload.get("player"))
 
-        if player1.age >= 40 or player2.age >= 40:
-            delay_print("🏁 Career ended.")
-            break
+            show_rivalry(player1, player2)
+            _append_multiplayer_logs(player1, player2, log1, log2)
 
-        cont = input("Continue to next season? (y/n): ").strip().lower()
-        if cont != 'y':
-            break
+            if save_fn is not None:
+                save_fn(player1, player2, log1, log2)
+            else:
+                save_game(player1, player2, log1, log2)
+
+            if enable_chat:
+                msg = sanitize_chat_text(
+                    input("💬 Send a message to your rival (or press Enter to skip): ").strip()
+                )
+                send_message(conn, "chat", {"text": msg})
+
+                chat_type, chat_payload = recv_message(conn, expected_types=("chat", "quit"))
+                if chat_type == "quit":
+                    delay_print("🏁 Peer ended the multiplayer session.")
+                    break
+                raw_reply = chat_payload.get("text")
+                reply = sanitize_chat_text(raw_reply if isinstance(raw_reply, str) else "")
+                if reply:
+                    delay_print(f"📨 {sanitize_chat_text(player2.name)} says: {reply}", color="cyan")
+
+            if player1.age >= 40 or player2.age >= 40:
+                delay_print("🏁 Career ended.")
+                break
+
+            cont = input("Continue to next season? (y/n): ").strip().lower() == "y"
+            if not cont:
+                send_message(conn, "quit", {"reason": "host_quit"})
+                break
+
+            send_message(conn, "continue", {"ready": True})
+            next_type, next_payload = recv_message(conn, expected_types=("continue", "quit"))
+            if next_type == "quit" or not next_payload.get("ready"):
+                delay_print("🏁 Client ended the multiplayer session.")
+                break
+    except (PeerDisconnectedError, TimeoutError, ProtocolError, OSError) as exc:
+        print(f"⚠️ Multiplayer session ended: {exc}")
+
+
+def multiplayer_loop_client(
+    client,
+    player1,
+    player2,
+    log1,
+    log2,
+    *,
+    enable_chat=True,
+    save_fn=None,
+):
+    try:
+        while player1.age < 40 and player2.age < 40:
+            delay_print("⏳ Waiting for host's season results...")
+            msg_type, payload = recv_message(client, expected_types=("state", "quit"))
+            if msg_type == "quit":
+                delay_print("🏁 Host ended the multiplayer session.")
+                break
+            apply_player_state(player1, payload.get("player"))
+
+            delay_print("🕹️ Simulating your season...")
+            simulate_season(player2)
+
+            send_message(client, "state", {"player": serialize_player(player2)})
+            show_rivalry(player1, player2)
+            _append_multiplayer_logs(player1, player2, log1, log2)
+
+            if save_fn is not None:
+                save_fn(player1, player2, log1, log2)
+            else:
+                save_game(player1, player2, log1, log2)
+
+            if enable_chat:
+                chat_type, chat_payload = recv_message(client, expected_types=("chat", "quit"))
+                if chat_type == "quit":
+                    delay_print("🏁 Host ended the multiplayer session.")
+                    break
+                raw_msg = chat_payload.get("text")
+                msg = sanitize_chat_text(raw_msg if isinstance(raw_msg, str) else "")
+                if msg:
+                    delay_print(f"📨 {sanitize_chat_text(player1.name)} says: {msg}", color="cyan")
+
+                reply = sanitize_chat_text(
+                    input("💬 Reply to your rival (or press Enter to skip): ").strip()
+                )
+                send_message(client, "chat", {"text": reply})
+
+            if player1.age >= 40 or player2.age >= 40:
+                delay_print("🏁 Career ended.")
+                break
+
+            next_type, next_payload = recv_message(client, expected_types=("continue", "quit"))
+            if next_type == "quit" or not next_payload.get("ready"):
+                delay_print("🏁 Host ended the multiplayer session.")
+                break
+
+            cont = input("Continue to next season? (y/n): ").strip().lower() == "y"
+            if not cont:
+                send_message(client, "quit", {"reason": "client_quit"})
+                break
+            send_message(client, "continue", {"ready": True})
+    except (PeerDisconnectedError, TimeoutError, ProtocolError, OSError) as exc:
+        print(f"⚠️ Multiplayer session ended: {exc}")
 
 
 
@@ -1190,21 +1324,40 @@ def print_summary(player, career_log):
     for season in career_log:
         print(f"Age {season['age']} - Skill: {season['skill']}, Fame: {season['fame']}, Club: {season['club']}")
 
-def discover_hosts(timeout=5):
-    found = set()
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("", 54545))
-    sock.settimeout(timeout)
-    print("🔍 Scanning LAN for available hosts...")
-    start = time.time()
-    while time.time() - start < timeout:
-        try:
-            data, addr = sock.recvfrom(1024)
-            if data == b"FOOTBALL_HOST_AVAILABLE":
-                found.add(addr[0])
-        except socket.timeout:
-            break
-    return list(found)
+def discover_hosts(timeout=5, max_hosts=32, discovery_port=DISCOVERY_PORT, include_metadata=False):
+    found = {}
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("", discovery_port))
+        print("🔍 Scanning LAN for available hosts...")
+        while len(found) < max_hosts:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            sock.settimeout(remaining)
+            try:
+                data, addr = sock.recvfrom(1024)
+            except TimeoutError:
+                break
+            info = parse_discovery_packet(data)
+            if info is None:
+                continue
+            key = (addr[0], info["port"])
+            if key not in found:
+                found[key] = {
+                    "ip": addr[0],
+                    "port": info["port"],
+                    "host_name": info["host_name"],
+                }
+
+    if include_metadata:
+        return list(found.values())
+    seen_ips = []
+    for entry in found.values():
+        if entry["ip"] not in seen_ips:
+            seen_ips.append(entry["ip"])
+    return seen_ips
 
 def simulate_ai_season(ai_rivals):
     for ai in ai_rivals:
@@ -1266,17 +1419,36 @@ def display_logo():
     else:
         print("\n⚽ FOOTBALL GAME")
 
-def start_lan_broadcast(port=9999):
+def start_lan_broadcast(
+    port=9999,
+    stop_event=None,
+    host_name="",
+    discovery_port=DISCOVERY_PORT,
+    interval=2.0,
+):
+    if stop_event is None:
+        stop_event = threading.Event()
+
+    msg = json.dumps({
+        "magic": DISCOVERY_MAGIC,
+        "v": PROTOCOL_VERSION,
+        "port": int(port),
+        "host_name": sanitize_chat_text(str(host_name), max_length=64),
+    }).encode("utf-8")
+
     def broadcast():
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        msg = b"FOOTBALL_HOST_AVAILABLE"
-        while True:
-            sock.sendto(msg, ("<broadcast>", 54545))
-            time.sleep(2)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            while not stop_event.is_set():
+                try:
+                    sock.sendto(msg, ("<broadcast>", discovery_port))
+                except OSError:
+                    pass
+                stop_event.wait(interval)
 
     thread = threading.Thread(target=broadcast, daemon=True)
     thread.start()
+    return thread
 
 def display_start_screen():
     display_logo()

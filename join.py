@@ -1,64 +1,116 @@
-from football import Player, join_game, delay_print, simulate_season, show_rivalry, discover_hosts, auto_save_log
-import pickle
+from football import (
+    delay_print,
+    discover_hosts,
+    join_game,
+    multiplayer_loop_client,
+)
+from net_protocol import (
+    AuthenticationError,
+    PeerDisconnectedError,
+    ProtocolError,
+    sanitize_chat_text,
+    save_peer_career_log,
+)
 
-def run_join_mode():
-    hosts = discover_hosts()
+
+def _save_peer_logs(player1, player2, log1, log2):
+    for player, career_log in ((player1, log1), (player2, log2)):
+        try:
+            saved_path = save_peer_career_log(player.name, career_log)
+            print(
+                f"💾 Auto-saved {sanitize_chat_text(player.name)}'s career log to {saved_path}"
+            )
+        except (OSError, ValueError) as exc:
+            print(f"❌ Failed to auto-save career log: {exc}")
+
+
+def choose_host(hosts, input_fn=input):
+    """Display discovered hosts and validate user choice within 1..len(hosts)."""
     if not hosts:
-        print("❌ No hosts found on LAN.")
-        return
+        return None
 
     print("\n🌐 Available hosts:")
-    for i, ip in enumerate(hosts):
-        print(f"{i+1}. {ip}")
-    choice = int(input("Choose a host to connect to: "))
-    target_ip = hosts[choice - 1]
+    for i, entry in enumerate(hosts, start=1):
+        if isinstance(entry, dict):
+            ip = entry["ip"]
+            port = entry.get("port", 9999)
+            host_name = sanitize_chat_text(str(entry.get("host_name", "")), max_length=64)
+            label = f"{ip}:{port}" + (f" ({host_name})" if host_name else "")
+        else:
+            label = str(entry)
+        print(f"{i}. {label}")
 
-    client, player1, player2 = join_game(target_ip)
+    raw_choice = input_fn(f"Choose a host to connect to (1-{len(hosts)}): ").strip()
+    try:
+        choice = int(raw_choice)
+    except ValueError:
+        print("❌ Invalid selection. Please enter a number.")
+        return None
+
+    if not (1 <= choice <= len(hosts)):
+        print(f"❌ Selection out of range (must be 1-{len(hosts)}).")
+        return None
+
+    return hosts[choice - 1]
+
+
+def run_join_mode():
+    hosts = discover_hosts(include_metadata=True)
+    if hosts:
+        selected = choose_host(hosts)
+        if selected is None:
+            return
+        if isinstance(selected, dict):
+            target_ip = selected["ip"]
+            target_port = selected.get("port", 9999)
+        else:
+            target_ip = selected
+            target_port = 9999
+    else:
+        print("❌ No hosts found on LAN.")
+        manual_ip = input(
+            "Enter host IP directly (default 127.0.0.1, or 'q' to cancel): "
+        ).strip()
+        if manual_ip.lower() == "q":
+            return
+        target_ip = manual_ip or "127.0.0.1"
+        target_port = 9999
+
+    pin = input("Enter session PIN (press Enter if none): ").strip()
+
+    try:
+        client, player1, player2 = join_game(
+            target_ip,
+            port=target_port,
+            pin=pin,
+        )
+    except (
+        AuthenticationError,
+        PeerDisconnectedError,
+        ProtocolError,
+        TimeoutError,
+        OSError,
+    ) as exc:
+        print(f"❌ Unable to join host: {exc}")
+        return
 
     log1, log2 = [], []
     delay_print("🏁 Starting multiplayer career mode...", color="cyan")
 
-    while player2.age < 40 and player1.age < 40:
-        print("[CLIENT] Waiting for Player 1's data...")
-        data = client.recv(4096)
-        player1.__dict__.update(pickle.loads(data))
-        print("[CLIENT] Received Player 1 data.")
+    try:
+        multiplayer_loop_client(
+            client,
+            player1,
+            player2,
+            log1,
+            log2,
+            enable_chat=True,
+            save_fn=_save_peer_logs,
+        )
+    finally:
+        print("🏁 Career simulation ended.")
+        client.close()
 
-        print("[CLIENT] Simulating Player 2's season...")
-        simulate_season(player2)
-
-        print("[CLIENT] Sending Player 2 data to host...")
-        client.sendall(pickle.dumps(player2.to_dict()))
-
-        show_rivalry(player1, player2)
-
-        log1.append({
-            "age": player1.age,
-            "goals": player1.goals,
-            "assists": player1.assists,
-            "skill": player1.skill,
-            "fame": player1.fame,
-            "club": player1.club
-        })
-
-        log2.append({
-            "age": player2.age,
-            "goals": player2.goals,
-            "assists": player2.assists,
-            "skill": player2.skill,
-            "fame": player2.fame,
-            "club": player2.club
-        })
-
-        auto_save_log(player1, log1)
-        auto_save_log(player2, log2)
-
-        cont = input("▶️ Continue to next season? (y/n): ").strip().lower()
-        if cont != 'y':
-            break
-
-    print("🏁 Career simulation ended.")
-    client.close()
 
 if __name__ == "__main__":
     run_join_mode()
