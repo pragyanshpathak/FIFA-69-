@@ -17,19 +17,29 @@ A terminal-based Python football simulation featuring **Player Career Mode** (in
 ## Requirements
 
 - **Python 3.10+** (tested on Python 3.13)
-- Standard library only — no third-party packages required.
+- **Textual** (`pip install -r requirements.txt`) for the interactive TUI (falls back to classic CLI if Textual is unavailable, or run with `--cli`).
 
 ## Getting Started
 
-Run the main launcher (gives access to Player Career Mode, Quick Match, and Manager Mode):
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Run the Textual UI launcher (Player Career Mode, Quick Match, and Manager Career Mode 3.0):
 
 ```bash
 python football.py
+# or directly:
+python tui_app.py
 ```
 
-Or launch Manager Mode directly:
+Run the classic text CLI instead:
 
 ```bash
+python football.py --cli
+# or Manager Mode CLI directly:
 python manager_mode_career_3.py
 ```
 
@@ -49,7 +59,8 @@ python join.py
 
 | File | Description |
 | --- | --- |
-| `football.py` | Main launcher, Player Career Mode, AI rivals, and multiplayer helpers |
+| `football.py` | Main launcher (launches Textual TUI by default; `--cli` for classic mode), Player Career Mode, and multiplayer helpers |
+| `tui_app.py` / `tui/` | Textual terminal UI (`app.py`, `player_career.py`, `manager_career.py`, `helpers.py`, `styles.tcss`) |
 | `manager_mode_career_3.py` | Manager Career Mode 3.0 engine |
 | `real_squads.py` | Club and player database across leagues |
 | `stadiums.py` | Stadium visuals, upgrades, and customization |

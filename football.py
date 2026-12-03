@@ -1425,8 +1425,15 @@ def main_game_loop():
         print_summary(player2, log2)
         print_ai_summaries(ai_rivals)
 
-def main():
+def main(cli_only=False):
     _configure_console_encoding()
+    if not cli_only and "--cli" not in sys.argv:
+        try:
+            from tui.app import main as tui_main
+            tui_main()
+            return
+        except ImportError:
+            pass
     while True:
         display_start_screen()
         choice = input("\nSelect option (1-4): ").strip()
