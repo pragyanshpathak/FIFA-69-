@@ -70,7 +70,7 @@ uv run python scripts/join_lan.py
 | `src/prag_game/net/` | LAN multiplayer protocol & entrypoints (`protocol.py`, `host.py`, `join.py`) |
 | `data/` | Club & player squad database (`real_squads.json`) |
 | `assets/` | Game logo and icon assets |
-| `scripts/` | Convenience runner scripts (`run_tui.py`, `host_lan.py`, `join_lan.py`, `legacy/`) |
+| `scripts/` | Convenience runner scripts (`run_tui.py`, `host_lan.py`, `join_lan.py`) |
 | `tests/` | Automated unit, security, multiplayer, and Textual Pilot tests |
 
 ## Running Tests
