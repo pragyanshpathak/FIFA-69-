@@ -3,16 +3,14 @@ import random
 import time
 import json
 import os
+from pathlib import Path
 import shutil
 import sys
 
+import safe_io
+
 def _configure_console_encoding():
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            if hasattr(stream, "reconfigure"):
-                stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    safe_io.configure_console_encoding()
 
 from real_squads import real_squads
 from manager_mode_career_3 import main as manager_mode_main
@@ -923,22 +921,16 @@ def simulate_season(player):
 
 
 
-import json
-import os
-
 from datetime import datetime
 
 def save_game(player1, player2, log1, log2, filename=None):
     prompted = filename is None
     if prompted:
         filename = input("Enter a name for your save file: ").strip()
-        if not filename.endswith(".json"):
-            filename += ".json"
 
-    if os.path.exists(filename):
-        backup_name = filename.replace(".json", "_backup.json")
-        os.replace(filename, backup_name)
-        print(f"🛡️ Existing save backed up as '{backup_name}'.")
+    save_dir = safe_io.get_player_save_dir()
+    save_path = safe_io.resolve_safe_save_path(save_dir, filename, suffix=".json")
+    had_existing = save_path.exists()
 
     data = {
         "meta": {
@@ -947,35 +939,47 @@ def save_game(player1, player2, log1, log2, filename=None):
             "player2_name": player2.name,
             "age1": player1.age,
             "age2": player2.age,
-            "filename": filename  # Store the filename in the save data
+            "filename": save_path.name,  # Store the safe basename in the save data
         },
         "player1": player1.__dict__,
         "player2": player2.__dict__,
         "log1": log1,
-        "log2": log2
+        "log2": log2,
     }
 
-    with open(filename, "w") as f:
-        json.dump(data, f)
+    safe_io.atomic_write_json(save_path, data, backup_suffix="_backup.json", indent=2)
+    if had_existing:
+        backup_path = save_path.with_name(f"{save_path.stem}_backup.json")
+        print(f"🛡️ Existing save backed up as '{backup_path.name}'.")
 
     if prompted:
-        print(f"💾 Game saved as '{filename}'.")
-    return filename  # Return the filename for future auto-saves
+        print(f"💾 Game saved as '{save_path.name}'.")
+    return save_path.name  # Return the safe basename for future auto-saves
 
 
 
 def load_game():
-    saves = [f for f in os.listdir() if f.endswith(".json")]
-    valid_saves = []
+    save_dir = safe_io.get_player_save_dir()
+    if not save_dir.exists():
+        print("❌ No valid save files found.")
+        return None, None, None, None, None
 
+    try:
+        saves = sorted(f for f in os.listdir(save_dir) if f.endswith(".json"))
+    except OSError:
+        print("❌ No valid save files found.")
+        return None, None, None, None, None
+
+    valid_saves = []
     for filename in saves:
         try:
-            with open(filename, "r") as f:
+            save_path = safe_io.resolve_safe_save_path(save_dir, filename, suffix=".json")
+            with open(save_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if "player1" in data and "player2" in data:
+            if isinstance(data, dict) and "player1" in data and "player2" in data:
                 meta = data.get("meta", {})
-                valid_saves.append((filename, meta))
-        except:
+                valid_saves.append((save_path.name, save_path, meta))
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
             continue
 
     if not valid_saves:
@@ -983,37 +987,45 @@ def load_game():
         return None, None, None, None, None
 
     print("\n📂 Valid save files:")
-    for i, (fname, meta) in enumerate(valid_saves):
+    for i, (fname, _path, meta) in enumerate(valid_saves):
         meta_line = f"{meta.get('player1_name', '?')} (age {meta.get('age1', '?')}) vs {meta.get('player2_name', '?')} (age {meta.get('age2', '?')}), saved on {meta.get('saved_on', '?')}"
         print(f"{i+1}. {fname} — {meta_line}")
 
     try:
         choice = int(input("Enter the number of the save you want to load: ").strip())
-        selected_file = valid_saves[choice - 1][0]
-    except:
+        if not (1 <= choice <= len(valid_saves)):
+            raise ValueError("Selection out of range.")
+        selected_file, selected_path, _ = valid_saves[choice - 1]
+    except (OSError, json.JSONDecodeError, KeyError, ValueError):
         print("❌ Invalid selection.")
         return None, None, None, None, None
 
-    with open(selected_file, "r") as f:
-        data = json.load(f)
+    try:
+        with open(selected_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        p1 = Player(data["player1"]["name"])
+        p1.__dict__.update(data["player1"])
 
-    p1 = Player(data["player1"]["name"])
-    p1.__dict__.update(data["player1"])
-
-    p2 = Player(data["player2"]["name"])
-    p2.__dict__.update(data["player2"])
+        p2 = Player(data["player2"]["name"])
+        p2.__dict__.update(data["player2"])
+    except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as exc:
+        print(f"❌ Failed to load save '{selected_file}': {exc}")
+        return None, None, None, None, None
 
     print(f"✅ Loaded save: {selected_file}")
-    return p1, p2, data["log1"], data["log2"], selected_file
+    return p1, p2, data.get("log1", []), data.get("log2", []), selected_file
 
 def auto_save_log(player, career_log):
-    filename = f"{player.name}_career_log.json"
+    safe_player = safe_io.slugify_safe_name(getattr(player, "name", ""), default="player", max_length=48)
+    save_dir = safe_io.get_player_save_dir()
     try:
-        with open(filename, 'w') as f:
-            json.dump(career_log, f, indent=4)
-        print(f"💾 Auto-saved {player.name}'s career log to {filename}")
-    except Exception as e:
+        log_path = safe_io.resolve_safe_save_path(save_dir, f"{safe_player}_career_log", suffix=".json")
+        safe_io.atomic_write_json(log_path, career_log, backup_suffix=None, indent=4)
+        print(f"💾 Auto-saved {player.name}'s career log to {log_path.name}")
+        return str(log_path)
+    except (OSError, TypeError, ValueError) as e:
         print(f"❌ Failed to auto-save {player.name}'s log: {e}")
+        return None
 
 import json
 
@@ -1397,19 +1409,13 @@ def get_logo_path():
     return None
 
 def ensure_local_logo_copy():
-    """Copy discovered logo into local assets folder for stable loading."""
-    source = get_logo_path()
-    if not source:
-        return None
-    target_dir = "assets"
-    target_path = os.path.join(target_dir, "game_logo.png")
-    try:
-        os.makedirs(target_dir, exist_ok=True)
-        if os.path.abspath(source) != os.path.abspath(target_path):
-            shutil.copy2(source, target_path)
-        return target_path
-    except OSError:
-        return source
+    """Resolve the packaged logo asset relative to this module without copying into CWD."""
+    assets_dir = Path(__file__).resolve().parent / "assets"
+    for candidate_name in ("game_logo.png", "football_game_logo.png", "logo.png"):
+        candidate = assets_dir / candidate_name
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 def display_logo():
     """Display logo image path and keep terminal-friendly fallback."""
@@ -1604,8 +1610,9 @@ def main(cli_only=False):
             from tui.app import main as tui_main
             tui_main()
             return
-        except ImportError:
-            pass
+        except ModuleNotFoundError as exc:
+            if exc.name != "textual":
+                raise
     while True:
         display_start_screen()
         choice = input("\nSelect option (1-4): ").strip()

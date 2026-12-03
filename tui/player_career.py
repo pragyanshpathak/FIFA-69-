@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from typing import Any
 
+from rich.markup import escape as escape_markup
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
@@ -69,18 +70,23 @@ class QuickMatchScreen(Screen):
         self.p1.name = n1
         self.p2.name = n2
         res = helpers.run_head_to_head_nonblocking(self.p1, self.p2)
+        p1_name = escape_markup(str(self.p1.name))
+        p2_name = escape_markup(str(self.p2.name))
+        p1_club = escape_markup(str(self.p1.club))
+        p2_club = escape_markup(str(self.p2.club))
+        verdict = escape_markup(str(res["verdict"]))
         banner = (
-            f"[bold cyan]{self.p1.name}[/] ({self.p1.club}, Skill {self.p1.skill})  "
+            f"[bold cyan]{p1_name}[/] ({p1_club}, Skill {self.p1.skill})  "
             f"[bold yellow]{res['p1_goals']} - {res['p2_goals']}[/]  "
-            f"[bold cyan]{self.p2.name}[/] ({self.p2.club}, Skill {self.p2.skill})\n"
+            f"[bold cyan]{p2_name}[/] ({p2_club}, Skill {self.p2.skill})\n"
             f"Assists: {res['p1_assists']} vs {res['p2_assists']}  |  "
-            f"[bold green]{res['verdict']}[/]"
+            f"[bold green]{verdict}[/]"
         )
         self.query_one("#qm-result", Static).update(banner)
         log = self.query_one("#qm-log", RichLog)
         log.write(
-            f"[bold]{self.p1.name}[/] {res['p1_goals']}G/{res['p1_assists']}A vs "
-            f"[bold]{self.p2.name}[/] {res['p2_goals']}G/{res['p2_assists']}A -> {res['verdict']}"
+            f"[bold]{p1_name}[/] {res['p1_goals']}G/{res['p1_assists']}A vs "
+            f"[bold]{p2_name}[/] {res['p2_goals']}G/{res['p2_assists']}A -> {verdict}"
         )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -179,7 +185,11 @@ class PlayerCareerSetupScreen(Screen):
                 return
             p1 = fb.Player(n1)
             p2 = fb.Player(n2)
-            saved_file = helpers.save_player_career(p1, p2, [], [], save_name)
+            try:
+                saved_file = helpers.save_player_career(p1, p2, [], [], save_name)
+            except (OSError, ValueError) as exc:
+                err.update(escape_markup(f"Save failed: {exc}"))
+                return
             self.app.push_screen(PlayerCareerScreen(p1, p2, [], [], saved_file, seasons))
         elif bid == "pc-load-btn":
             table = self.query_one("#pc-saves-table", DataTable)
@@ -195,7 +205,7 @@ class PlayerCareerSetupScreen(Screen):
             try:
                 p1, p2, log1, log2, loaded_name = helpers.load_player_career(fname)
             except Exception as exc:
-                status.update(f"Failed to load {fname}: {exc}")
+                status.update(escape_markup(f"Failed to load {fname}: {exc}"))
                 return
             self.app.push_screen(PlayerCareerScreen(p1, p2, log1, log2, loaded_name, 20))
 
@@ -217,8 +227,8 @@ class TransferDecisionModal(ModalScreen[bool]):
             with Vertical(classes="modal-dialog"):
                 yield Label("TRANSFER OFFER RECEIVED", classes="modal-title")
                 yield Static(
-                    f"[bold]{self.player_name}[/] (currently at [cyan]{self.current_club}[/]) "
-                    f"received an offer from [bold yellow]{self.offer_club}[/]."
+                    f"[bold]{escape_markup(str(self.player_name))}[/] (currently at [cyan]{escape_markup(str(self.current_club))}[/]) "
+                    f"received an offer from [bold yellow]{escape_markup(str(self.offer_club))}[/]."
                 )
                 with Horizontal(classes="toolbar"):
                     yield Button("Accept Transfer", variant="success", id="td-accept")
@@ -294,25 +304,25 @@ class PlayerCareerScreen(Screen):
     def on_mount(self) -> None:
         self._refresh_ui()
         self.query_one("#pc-feed", RichLog).write(
-            f"[bold green]Career initialized[/] — Save file: [cyan]{self.save_filename}[/]"
+            f"[bold green]Career initialized[/] — Save file: [cyan]{escape_markup(str(self.save_filename))}[/]"
         )
 
     def _format_card(self, p: fb.Player) -> str:
         ovr = helpers.player_overall(p)
         trophies_str = ", ".join(p.trophy_cabinet[-4:]) if p.trophy_cabinet else "None yet"
         return (
-            f"[bold yellow]{p.name}[/] ({p.position})  |  [bold green]OVR {ovr}[/]\n"
-            f"Age: {p.age}  |  Nation: {p.nation}  |  Club: [cyan]{p.club}[/]\n"
+            f"[bold yellow]{escape_markup(str(p.name))}[/] ({escape_markup(str(p.position))})  |  [bold green]OVR {ovr}[/]\n"
+            f"Age: {p.age}  |  Nation: {escape_markup(str(p.nation))}  |  Club: [cyan]{escape_markup(str(p.club))}[/]\n"
             f"Matches: {p.matches}  |  Goals: [bold]{p.goals}[/]  |  Assists: [bold]{p.assists}[/]\n"
             f"Skill: {p.skill}  |  Fame: {p.fame}  |  PAC {p.pace}  DRI {p.dribbling}  SHO {p.shooting}  PAS {p.passing}  DEF {p.defense}\n"
-            f"Recent Trophies: {trophies_str}"
+            f"Recent Trophies: {escape_markup(trophies_str)}"
         )
 
     def _refresh_ui(self) -> None:
         season_num = max(1, self.p1.age - 15)
         self.query_one("#pc-banner", Static).update(
             f"[bold green]PLAYER CAREER MODE[/]  |  Season {season_num}/{self.season_limit}  |  "
-            f"Save: [cyan]{self.save_filename}[/]"
+            f"Save: [cyan]{escape_markup(str(self.save_filename))}[/]"
         )
         self.query_one("#pc-card-1", Static).update(self._format_card(self.p1))
         self.query_one("#pc-card-2", Static).update(self._format_card(self.p2))
@@ -320,9 +330,11 @@ class PlayerCareerScreen(Screen):
         o1 = (self.p1.skill + self.p1.fame + self.p1.goals + self.p1.assists) // 4
         o2 = (self.p2.skill + self.p2.fame + self.p2.goals + self.p2.assists) // 4
         leader = self.p1.name if o1 > o2 else (self.p2.name if o2 > o1 else "Tied")
+        p1_esc = escape_markup(str(self.p1.name))
+        p2_esc = escape_markup(str(self.p2.name))
         self.query_one("#pc-rivalry", Static).update(
-            f"[bold yellow]Rivalry Comparison:[/] {self.p1.name} Score [bold]{o1}[/] vs "
-            f"{self.p2.name} Score [bold]{o2}[/]  ->  Leader: [bold green]{leader}[/]"
+            f"[bold yellow]Rivalry Comparison:[/] {p1_esc} Score [bold]{o1}[/] vs "
+            f"{p2_esc} Score [bold]{o2}[/]  ->  Leader: [bold green]{escape_markup(str(leader))}[/]"
         )
 
         ai_table = self.query_one("#pc-ai-table", DataTable)
@@ -344,13 +356,13 @@ class PlayerCareerScreen(Screen):
         hist.clear()
         for entry in self.log1[-10:]:
             hist.write(
-                f"[cyan]{self.p1.name}[/] Age {entry['age']}: {entry['goals']}G {entry['assists']}A | "
-                f"Skill {entry['skill']} | Fame {entry['fame']} | {entry['club']}"
+                f"[cyan]{p1_esc}[/] Age {entry['age']}: {entry['goals']}G {entry['assists']}A | "
+                f"Skill {entry['skill']} | Fame {entry['fame']} | {escape_markup(str(entry['club']))}"
             )
         for entry in self.log2[-10:]:
             hist.write(
-                f"[magenta]{self.p2.name}[/] Age {entry['age']}: {entry['goals']}G {entry['assists']}A | "
-                f"Skill {entry['skill']} | Fame {entry['fame']} | {entry['club']}"
+                f"[magenta]{p2_esc}[/] Age {entry['age']}: {entry['goals']}G {entry['assists']}A | "
+                f"Skill {entry['skill']} | Fame {entry['fame']} | {escape_markup(str(entry['club']))}"
             )
 
     def _simulate_season(self) -> None:
@@ -397,8 +409,12 @@ class PlayerCareerScreen(Screen):
             "fame": self.p2.fame,
             "club": self.p2.club,
         })
-        helpers.save_player_career(self.p1, self.p2, self.log1, self.log2, self.save_filename)
-        feed.write("[green]Season complete & auto-saved.[/]")
+        try:
+            helpers.save_player_career(self.p1, self.p2, self.log1, self.log2, self.save_filename)
+            feed.write("[green]Season complete & auto-saved.[/]")
+        except (OSError, ValueError) as exc:
+            feed.write(f"[bold red]Auto-save failed:[/] {escape_markup(str(exc))}")
+            self.notify(escape_markup(f"Auto-save failed: {exc}"), severity="error")
         self._refresh_ui()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -408,13 +424,17 @@ class PlayerCareerScreen(Screen):
         elif bid == "pc-h2h":
             res = helpers.run_head_to_head_nonblocking(self.p1, self.p2)
             self.query_one("#pc-feed", RichLog).write(
-                f"[bold cyan]Head-to-Head:[/] {self.p1.name} {res['p1_goals']}-{res['p2_goals']} "
-                f"{self.p2.name} ({res['verdict']})"
+                f"[bold cyan]Head-to-Head:[/] {escape_markup(str(self.p1.name))} {res['p1_goals']}-{res['p2_goals']} "
+                f"{escape_markup(str(self.p2.name))} ({escape_markup(str(res['verdict']))})"
             )
             self._refresh_ui()
         elif bid == "pc-save":
-            helpers.save_player_career(self.p1, self.p2, self.log1, self.log2, self.save_filename)
-            self.notify(f"Saved to {self.save_filename}", severity="information")
+            try:
+                saved_name = helpers.save_player_career(self.p1, self.p2, self.log1, self.log2, self.save_filename)
+            except (OSError, ValueError) as exc:
+                self.notify(escape_markup(f"Save failed: {exc}"), severity="error")
+                return
+            self.notify(escape_markup(f"Saved to {saved_name}"), severity="information")
         elif bid == "pc-exit":
             self.action_go_back()
 

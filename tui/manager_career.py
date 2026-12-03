@@ -6,6 +6,7 @@ import datetime as dt
 import random
 from typing import Any
 
+from rich.markup import escape as escape_markup
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
@@ -24,6 +25,7 @@ from textual.widgets import (
 )
 
 import manager_mode_career_3 as mm
+import safe_io
 import stadiums as st
 from tui import helpers
 
@@ -102,7 +104,7 @@ class ManagerSetupScreen(Screen):
         avg_ovr = sum(p.get("rating", 65) for p in squad) / max(1, len(squad))
         budget = helpers.get_starting_budget(league, club)
         self.query_one("#mm-club-preview", Static).update(
-            f"[bold cyan]{club}[/] ({league})\n"
+            f"[bold cyan]{escape_markup(str(club))}[/] ({escape_markup(str(league))})\n"
             f"Squad Size: [bold]{len(squad)}[/]  |  Average OVR: [bold yellow]{avg_ovr:.1f}[/]  |  "
             f"Starting Budget: [bold green]${budget}M[/]"
         )
@@ -164,7 +166,7 @@ class ManagerSetupScreen(Screen):
             try:
                 career_data = helpers.load_manager_save_file(fname)
             except Exception as exc:
-                status.update(f"Failed to load {fname}: {exc}")
+                status.update(escape_markup(f"Failed to load {fname}: {exc}"))
                 return
             self.app.push_screen(ManagerDashboardScreen(career_data))
 
@@ -185,7 +187,7 @@ class MatchReportModal(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="modal-overlay"):
             with Vertical(classes="modal-dialog"):
-                yield Label(self.title_text, classes="modal-title")
+                yield Label(escape_markup(str(self.title_text)), classes="modal-title")
                 yield RichLog(id="mr-log", markup=False)
                 yield Button("Continue", variant="success", id="mr-close")
 
@@ -214,9 +216,12 @@ class BuyPlayerModal(ModalScreen[tuple[float, int, int] | None]):
         exp_wage = mm.estimate_weekly_wage(self.target)
         with Vertical(classes="modal-overlay"):
             with Vertical(classes="modal-dialog"):
-                yield Label(f"SIGN {self.target['name']} ({self.target['position']})", classes="modal-title")
+                yield Label(
+                    escape_markup(f"SIGN {self.target['name']} ({self.target['position']})"),
+                    classes="modal-title",
+                )
                 yield Static(
-                    f"Club: [cyan]{self.target['team']}[/]  |  OVR: [bold]{self.target['rating']}[/]  |  "
+                    f"Club: [cyan]{escape_markup(str(self.target['team']))}[/]  |  OVR: [bold]{self.target['rating']}[/]  |  "
                     f"POT: [bold]{self.target['potential']}[/]  |  Club Budget: [green]${self.budget:.2f}M[/]\n"
                     f"Asking Value: [yellow]${val_m:.2f}M[/]  |  Expected Wage: [yellow]${exp_wage:,}/wk[/]"
                 )
@@ -259,7 +264,7 @@ class RenewContractModal(ModalScreen[tuple[int, int] | None]):
         exp_wage = mm.estimate_weekly_wage(self.player)
         with Vertical(classes="modal-overlay"):
             with Vertical(classes="modal-dialog"):
-                yield Label(f"RENEW CONTRACT — {self.player.get('name')}", classes="modal-title")
+                yield Label(escape_markup(f"RENEW CONTRACT — {self.player.get('name')}"), classes="modal-title")
                 yield Static(
                     f"OVR: {self.player.get('rating')} | Age: {self.player.get('age')} | "
                     f"Years left: {self.player.get('contract_years', 1)} | "
@@ -488,7 +493,8 @@ class ManagerDashboardScreen(Screen):
         self._populate_world_clubs(self.league)
         self._refresh_all()
         self.query_one("#cal-feed", RichLog).write(
-            f"[bold green]Welcome to {self.managed_team}![/] Season {self.state['season_label']} begins."
+            f"[bold green]Welcome to {escape_markup(str(self.managed_team))}![/] "
+            f"Season {escape_markup(str(self.state['season_label']))} begins."
         )
 
     def _refresh_all(self) -> None:
@@ -510,10 +516,10 @@ class ManagerDashboardScreen(Screen):
             else "No remaining fixtures"
         )
         self.query_one("#md-header-banner", Static).update(
-            f"[bold green]{self.managed_team}[/] ({self.league})  |  "
-            f"Season [yellow]{self.state['season_label']}[/]  |  Date: [bold cyan]{self.state['current_date']}[/]  |  "
-            f"Budget: [bold green]${self.budget:,.2f}M[/]  |  Formation: [bold]{self.formation}[/]\n"
-            f"Next Match: {nxt_txt}"
+            f"[bold green]{escape_markup(str(self.managed_team))}[/] ({escape_markup(str(self.league))})  |  "
+            f"Season [yellow]{escape_markup(str(self.state['season_label']))}[/]  |  Date: [bold cyan]{escape_markup(str(self.state['current_date']))}[/]  |  "
+            f"Budget: [bold green]${self.budget:,.2f}M[/]  |  Formation: [bold]{escape_markup(str(self.formation))}[/]\n"
+            f"Next Match: {escape_markup(nxt_txt)}"
         )
 
     def _refresh_calendar(self) -> None:
@@ -703,7 +709,7 @@ class ManagerDashboardScreen(Screen):
             )
 
     def _refresh_stadium(self) -> None:
-        self.query_one("#st-visual", Static).update(helpers.capture_stadium_visual(self.managed_team))
+        self.query_one("#st-visual", Static).update(escape_markup(helpers.capture_stadium_visual(self.managed_team)))
         comps = helpers.ensure_stadium_components(self.managed_team)
         ctable = self.query_one("#st-comp-table", DataTable)
         ctable.clear(columns=True)
@@ -727,7 +733,7 @@ class ManagerDashboardScreen(Screen):
         squad = mm.real_squads.get(str(lg), {}).get(str(club), [])
         avg = sum(p.get("rating", 0) for p in squad) / max(1, len(squad))
         self.query_one("#wt-summary", Static).update(
-            f"[bold cyan]{club}[/] ({lg})  |  Players: {len(squad)}  |  Avg OVR: [yellow]{avg:.1f}[/]"
+            f"[bold cyan]{escape_markup(str(club))}[/] ({escape_markup(str(lg))})  |  Players: {len(squad)}  |  Avg OVR: [yellow]{avg:.1f}[/]"
         )
         table = self.query_one("#wt-table", DataTable)
         table.clear(columns=True)
@@ -748,7 +754,7 @@ class ManagerDashboardScreen(Screen):
             feed = self.query_one("#cal-feed", RichLog)
             feed.write("[bold yellow]=== SEASON COMPLETE ===[/]")
             for line in updates[:15]:
-                feed.write(line)
+                feed.write(escape_markup(str(line)))
             self.notify("Season complete! Next season generated.", severity="information")
             self._refresh_all()
 
@@ -760,11 +766,14 @@ class ManagerDashboardScreen(Screen):
         for _ in range(max(1, target_days)):
             step = helpers.career_step_day(self.state)
             for res_line in step["ai_results"][:5]:
-                feed.write(res_line)
+                feed.write(escape_markup(str(res_line)))
             if step["managed_fixtures"]:
                 f = step["managed_fixtures"][0]
-                feed.write(f"[bold yellow]Matchday ({step['date']}):[/] {f['home']} vs {f['away']} ({f['competition']})")
-                self.notify(f"Matchday arrived: {f['home']} vs {f['away']}", severity="information")
+                home_esc = escape_markup(str(f["home"]))
+                away_esc = escape_markup(str(f["away"]))
+                comp_esc = escape_markup(str(f["competition"]))
+                feed.write(f"[bold yellow]Matchday ({escape_markup(str(step['date']))}):[/] {home_esc} vs {away_esc} ({comp_esc})")
+                self.notify(f"Matchday arrived: {home_esc} vs {away_esc}", severity="information")
                 break
         self._refresh_header()
         self._refresh_calendar()
@@ -786,7 +795,8 @@ class ManagerDashboardScreen(Screen):
             self.state["processed_days"].append(self.state["current_date"])
         feed = self.query_one("#cal-feed", RichLog)
         feed.write(
-            f"[bold green]FT ({fixture['competition']}):[/] {fixture['home']} {res['hg']} - {res['ag']} {fixture['away']}"
+            f"[bold green]FT ({escape_markup(str(fixture['competition']))}):[/] "
+            f"{escape_markup(str(fixture['home']))} {res['hg']} - {res['ag']} {escape_markup(str(fixture['away']))}"
         )
         if detailed and res["lines"]:
             self.app.push_screen(
@@ -888,7 +898,7 @@ class ManagerDashboardScreen(Screen):
                 p_in["is_starting"] = True
                 p_out["is_starting"] = False
                 self._refresh_squad()
-                self.notify(f"Swapped {p_out['name']} <-> {p_in['name']}", severity="information")
+                self.notify(escape_markup(f"Swapped {p_out['name']} <-> {p_in['name']}"), severity="information")
         elif bid == "btn-buy-player":
             table = self.query_one("#tr-table", DataTable)
             row_idx = table.cursor_row
@@ -905,7 +915,7 @@ class ManagerDashboardScreen(Screen):
                     self.squad, self.budget, self.managed_team, target, fee_m, years, wage
                 )
                 self.budget = new_budget
-                self.notify(msg, severity="information" if ok else "error")
+                self.notify(escape_markup(msg), severity="information" if ok else "error")
                 if ok:
                     self._transfer_pool = [p for p in self._transfer_pool if not (p["name"] == target["name"] and p["team"] == target["team"])]
                     self._refresh_header()
@@ -923,7 +933,7 @@ class ManagerDashboardScreen(Screen):
                 self.squad, self.budget, self.managed_team, self.league, str(pname)
             )
             self.budget = new_budget
-            self.notify(msg, severity="information" if ok else "error")
+            self.notify(escape_markup(msg), severity="information" if ok else "error")
             if ok:
                 self._transfer_pool = helpers.build_transfer_market_pool(self.managed_team)
                 self._refresh_all()
@@ -956,11 +966,11 @@ class ManagerDashboardScreen(Screen):
             prospect = players.pop(idx)
             if bid == "btn-ya-promote":
                 self.squad.append(prospect.copy())
-                self.notify(f"Promoted {prospect['name']} to the first team!", severity="information")
+                self.notify(escape_markup(f"Promoted {prospect['name']} to the first team!"), severity="information")
                 self._refresh_squad()
                 self._refresh_contracts()
             else:
-                self.notify(f"Released {prospect['name']}.", severity="warning")
+                self.notify(escape_markup(f"Released {prospect['name']}."), severity="warning")
             self._refresh_youth_and_scouts()
         elif bid == "btn-sc-hire":
             scouts = mm._get_team_scouts(self.managed_team, self.league)
@@ -979,7 +989,7 @@ class ManagerDashboardScreen(Screen):
             scouts.append({"name": name, "rating": rating, "experience": random.randint(1, 10), "assignment": None, "weeks_left": 0})
             self.budget -= cost
             self.query_one("#sc-hire-name", Input).value = ""
-            self.notify(f"Hired {name} ({rating}★) for ${cost}M.", severity="information")
+            self.notify(escape_markup(f"Hired {name} ({rating}★) for ${cost}M."), severity="information")
             self._refresh_header()
             self._refresh_youth_and_scouts()
         elif bid == "btn-sc-assign":
@@ -990,7 +1000,7 @@ class ManagerDashboardScreen(Screen):
                 self.notify("Select a scout first.", severity="warning")
                 return
             mm.assign_scout(self.managed_team, idx, region, self.league)
-            self.notify(f"Assigned {scouts[idx]['name']} to {region}.", severity="information")
+            self.notify(escape_markup(f"Assigned {scouts[idx]['name']} to {region}."), severity="information")
             self._refresh_youth_and_scouts()
         elif bid == "btn-sc-week":
             found = mm.process_scouting(self.managed_team, self.league)
@@ -1006,7 +1016,7 @@ class ManagerDashboardScreen(Screen):
                 self.notify("Cannot release an assigned scout.", severity="warning")
                 return
             removed = scouts.pop(idx)
-            self.notify(f"Released {removed['name']}.", severity="warning")
+            self.notify(escape_markup(f"Released {removed['name']}."), severity="warning")
             self._refresh_youth_and_scouts()
         elif bid == "btn-ct-renew":
             idx = self.query_one("#ct-table", DataTable).cursor_row
@@ -1032,11 +1042,11 @@ class ManagerDashboardScreen(Screen):
                     player["contract_club"] = self.managed_team
                     player["contract_status"] = "Active"
                     player.pop("contract_last_processed_age", None)
-                    self.notify(f"Renewed {player['name']} ({years}y @ ${wage:,}/wk).", severity="information")
+                    self.notify(escape_markup(f"Renewed {player['name']} ({years}y @ ${wage:,}/wk)."), severity="information")
                     self._refresh_contracts()
                     self._refresh_squad()
                 else:
-                    self.notify(f"{player['name']} rejected the renewal offer.", severity="error")
+                    self.notify(escape_markup(f"{player['name']} rejected the renewal offer."), severity="error")
 
             self.app.push_screen(RenewContractModal(player), _after_renew)
         elif bid == "st-up-cap":
@@ -1058,12 +1068,12 @@ class ManagerDashboardScreen(Screen):
             if new_name:
                 st.get_or_create_stadium(self.managed_team)["name"] = new_name
                 self.query_one("#st-rename-input", Input).value = ""
-                self.notify(f"Stadium renamed to {new_name}!", severity="information")
+                self.notify(escape_markup(f"Stadium renamed to {new_name}!"), severity="information")
                 self._refresh_stadium()
         elif bid == "st-shape-btn":
             shape = _select_value(self.query_one("#st-shape-select", Select).value, st.stand_shapes[0])
             st.get_or_create_stadium(self.managed_team)["stand_shape"] = shape
-            self.notify(f"Stand shape set to {shape}.", severity="information")
+            self.notify(escape_markup(f"Stand shape set to {shape}."), severity="information")
             self._refresh_stadium()
         elif bid == "st-up-comp":
             comps = helpers.ensure_stadium_components(self.managed_team)
@@ -1072,21 +1082,25 @@ class ManagerDashboardScreen(Screen):
                 self.notify("Select a component row first.", severity="warning")
                 return
             comps[idx].level += 1
-            self.notify(f"{comps[idx].name} upgraded to level {comps[idx].level}!", severity="information")
+            self.notify(escape_markup(f"{comps[idx].name} upgraded to level {comps[idx].level}!"), severity="information")
             self._refresh_stadium()
 
     def action_advance_day(self) -> None:
         self._advance_days(1)
 
     def action_open_save(self) -> None:
-        default = f"{self.managed_team.lower().replace(' ', '_')}_career.json"
+        default = f"{safe_io.slugify_safe_name(self.managed_team, default='manager')}_career.json"
 
         def _after_save(res: tuple[str, str] | None) -> None:
             if not res:
                 return
             name, note = res
-            path = helpers.save_manager_save_file(self.career_data, name, note)
-            self.notify(f"Saved career to {path}", severity="information")
+            try:
+                path = helpers.save_manager_save_file(self.career_data, name, note)
+            except (OSError, ValueError) as exc:
+                self.notify(escape_markup(f"Save failed: {exc}"), severity="error")
+                return
+            self.notify(escape_markup(f"Saved career to {path}"), severity="information")
 
         self.app.push_screen(SaveCareerModal(default), _after_save)
 

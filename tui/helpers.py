@@ -11,10 +11,14 @@ import os
 import random
 import re
 from contextlib import redirect_stdout
+from pathlib import Path
 from typing import Any
+
+from rich.markup import escape as escape_markup
 
 import football as fb
 import manager_mode_career_3 as mm
+import safe_io
 import stadiums as st
 from stadium_components import Lighting, Roof, Scoreboard, Stand
 
@@ -29,35 +33,47 @@ def strip_ansi(text: str) -> str:
 # Player Career Helpers
 # ---------------------------------------------------------------------------
 
-def list_player_saves() -> list[dict[str, Any]]:
+def list_player_saves(base_dir: Path | str | None = None) -> list[dict[str, Any]]:
+    save_dir = Path(base_dir) if base_dir is not None else safe_io.get_player_save_dir()
+    try:
+        if not save_dir.exists():
+            return []
+        filenames = sorted(os.listdir(save_dir))
+    except OSError:
+        return []
     saves: list[dict[str, Any]] = []
-    for fname in sorted(os.listdir()):
+    for fname in filenames:
         if not fname.endswith(".json") or fname.endswith("_career_log.json"):
             continue
         try:
-            with open(fname, "r", encoding="utf-8") as f:
+            save_path = safe_io.resolve_safe_save_path(save_dir, fname, suffix=".json")
+            with open(save_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if "player1" in data and "player2" in data:
+            if isinstance(data, dict) and "player1" in data and "player2" in data:
                 meta = data.get("meta", {})
                 saves.append({
-                    "filename": fname,
+                    "filename": save_path.name,
                     "p1": meta.get("player1_name", data["player1"].get("name", "?")),
                     "age1": meta.get("age1", data["player1"].get("age", "?")),
                     "p2": meta.get("player2_name", data["player2"].get("name", "?")),
                     "age2": meta.get("age2", data["player2"].get("age", "?")),
                     "saved_on": meta.get("saved_on", "?"),
                 })
-        except Exception:
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             continue
     return saves
 
 
-def save_player_career(player1: fb.Player, player2: fb.Player, log1: list, log2: list, filename: str) -> str:
-    if not filename.endswith(".json"):
-        filename += ".json"
-    if os.path.exists(filename):
-        backup_name = filename.replace(".json", "_backup.json")
-        os.replace(filename, backup_name)
+def save_player_career(
+    player1: fb.Player,
+    player2: fb.Player,
+    log1: list,
+    log2: list,
+    filename: str,
+    base_dir: Path | str | None = None,
+) -> str:
+    save_dir = Path(base_dir) if base_dir is not None else safe_io.get_player_save_dir()
+    save_path = safe_io.resolve_safe_save_path(save_dir, filename, suffix=".json")
     data = {
         "meta": {
             "saved_on": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -65,26 +81,30 @@ def save_player_career(player1: fb.Player, player2: fb.Player, log1: list, log2:
             "player2_name": player2.name,
             "age1": player1.age,
             "age2": player2.age,
-            "filename": filename,
+            "filename": save_path.name,
         },
         "player1": player1.__dict__,
         "player2": player2.__dict__,
         "log1": log1,
         "log2": log2,
     }
-    with open(filename, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    return filename
+    safe_io.atomic_write_json(save_path, data, backup_suffix="_backup.json", indent=2)
+    return save_path.name
 
 
-def load_player_career(filename: str) -> tuple[fb.Player, fb.Player, list, list, str]:
-    with open(filename, "r", encoding="utf-8") as f:
+def load_player_career(
+    filename: str,
+    base_dir: Path | str | None = None,
+) -> tuple[fb.Player, fb.Player, list, list, str]:
+    save_dir = Path(base_dir) if base_dir is not None else safe_io.get_player_save_dir()
+    save_path = safe_io.resolve_safe_save_path(save_dir, filename, suffix=".json")
+    with open(save_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     p1 = fb.Player(data["player1"]["name"])
     p1.__dict__.update(data["player1"])
     p2 = fb.Player(data["player2"]["name"])
     p2.__dict__.update(data["player2"])
-    return p1, p2, data.get("log1", []), data.get("log2", []), filename
+    return p1, p2, data.get("log1", []), data.get("log2", []), save_path.name
 
 
 def player_overall(player: fb.Player) -> int:
@@ -101,7 +121,10 @@ def simulate_player_season_step(
     """Run one player season without blocking on stdin/time.sleep and return structured events."""
     events: list[str] = []
     season_number = player.age - 15
-    events.append(f"[bold cyan]Season {season_number}[/] — {player.name} ({player.position}, {player.club})")
+    events.append(
+        f"[bold cyan]Season {season_number}[/] — {escape_markup(str(player.name))} "
+        f"({escape_markup(str(player.position))}, {escape_markup(str(player.club))})"
+    )
 
     # Random showcase match (no delay_print sleep)
     opponent = random.choice(fb.clubs)
@@ -142,7 +165,7 @@ def simulate_player_season_step(
         player.fame += 2
     if res == "Win":
         player.skill += 1
-    events.append(f"Showcase Match vs {opponent} ({importance}): {p_goals}-{opp_goals} ({res})")
+    events.append(f"Showcase Match vs {escape_markup(str(opponent))} ({importance}): {p_goals}-{opp_goals} ({res})")
 
     # Training focus
     skill_gain, fame_gain = player.improve_stats(training_choice)
@@ -158,9 +181,9 @@ def simulate_player_season_step(
     offer = player.check_for_transfer()
     if offer and accept_transfer_fn and accept_transfer_fn(player, offer):
         player.club = offer
-        events.append(f"[green]Transferred[/] to {offer}!")
+        events.append(f"[green]Transferred[/] to {escape_markup(str(offer))}!")
     elif offer:
-        events.append(f"Declined transfer offer from {offer}.")
+        events.append(f"Declined transfer offer from {escape_markup(str(offer))}.")
 
     # Season matches
     matches, goals, assists = player.simulate_match()
@@ -185,7 +208,7 @@ def simulate_player_season_step(
     finally:
         fb.time.sleep = orig_sleep
     if trophy:
-        events.append(f"[bold yellow]Trophy Won:[/] {trophy}!")
+        events.append(f"[bold yellow]Trophy Won:[/] {escape_markup(str(trophy))}!")
 
     # Drama event
     if random.random() < 0.25:
@@ -194,7 +217,7 @@ def simulate_player_season_step(
         skill_change = random.choice([0, -2, 1])
         player.fame += fame_change
         player.skill += skill_change
-        events.append(f"Drama: {drama} (Skill {skill_change:+}, Fame {fame_change:+})")
+        events.append(f"Drama: {escape_markup(str(drama))} (Skill {skill_change:+}, Fame {fame_change:+})")
 
     player.update_ratings()
     player.age += 1
@@ -275,9 +298,9 @@ def create_new_manager_career(league: str, managed_team: str) -> dict[str, Any]:
 
 
 def list_manager_saves() -> list[dict[str, Any]]:
-    save_dir = mm.get_default_save_dir()
+    save_dir = Path(mm.get_default_save_dir())
     try:
-        if not os.path.exists(save_dir):
+        if not save_dir.exists():
             return []
         filenames = sorted(os.listdir(save_dir))
     except OSError:
@@ -286,20 +309,31 @@ def list_manager_saves() -> list[dict[str, Any]]:
     for fname in filenames:
         if not fname.endswith(".json"):
             continue
-        path = os.path.join(save_dir, fname)
         try:
+            path = safe_io.resolve_safe_save_path(save_dir, fname, suffix=".json")
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            ok, _reason = safe_io.verify_integrity_hash(data)
+            if not ok:
+                entries.append({
+                    "filename": path.name,
+                    "club": "Corrupted (integrity failed)",
+                    "league": "-",
+                    "budget": 0,
+                    "timestamp": "-",
+                    "note": "",
+                })
+                continue
             meta = data.get("metadata", {})
             entries.append({
-                "filename": fname,
+                "filename": path.name,
                 "club": data.get("managed_team", "?"),
                 "league": data.get("league", "?"),
                 "budget": data.get("budget", 0),
                 "timestamp": meta.get("timestamp", "Unknown"),
                 "note": meta.get("user_note", ""),
             })
-        except Exception:
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             entries.append({
                 "filename": fname,
                 "club": "Corrupted",
@@ -312,10 +346,13 @@ def list_manager_saves() -> list[dict[str, Any]]:
 
 
 def load_manager_save_file(filename: str) -> dict[str, Any]:
-    save_dir = mm.get_default_save_dir()
-    save_path = os.path.join(save_dir, filename)
+    save_dir = Path(mm.get_default_save_dir())
+    save_path = safe_io.resolve_safe_save_path(save_dir, filename, suffix=".json")
     with open(save_path, "r", encoding="utf-8") as f:
         save_data = json.load(f)
+    ok, reason = safe_io.verify_integrity_hash(save_data)
+    if not ok:
+        raise ValueError(reason)
     if "real_squads" in save_data:
         mm.real_squads.clear()
         mm.real_squads.update(save_data["real_squads"])
@@ -339,15 +376,10 @@ def load_manager_save_file(filename: str) -> dict[str, Any]:
 
 
 def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_note: str = "") -> str:
-    save_dir = mm.get_default_save_dir()
-    os.makedirs(save_dir, exist_ok=True)
+    save_dir = Path(mm.get_default_save_dir())
     if not save_name:
         save_name = f"save_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-    elif not save_name.endswith(".json"):
-        save_name += ".json"
-    save_path = os.path.join(save_dir, save_name)
-    if os.path.exists(save_path):
-        os.replace(save_path, save_path + ".bak")
+    save_path = safe_io.resolve_safe_save_path(save_dir, save_name, suffix=".json")
     data = dict(payload)
     data["real_squads"] = mm.real_squads
     data["youth_academies"] = mm.youth_academies
@@ -358,12 +390,9 @@ def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_
         "game_version": mm.GAME_VERSION,
         "user_note": user_note,
     }
-    copy_for_hash = dict(data)
-    copy_for_hash.pop("integrity_hash", None)
-    data["integrity_hash"] = hashlib.sha256(json.dumps(copy_for_hash, sort_keys=True).encode("utf-8")).hexdigest()
-    with open(save_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4)
-    return save_path
+    data["integrity_hash"] = safe_io.compute_integrity_hash(data)
+    safe_io.atomic_write_json(save_path, data, backup_suffix=".bak", indent=4)
+    return str(save_path)
 
 
 def run_detailed_match_nonblocking(home: str, away: str, is_final: bool = False) -> tuple[int, int, list[str]]:

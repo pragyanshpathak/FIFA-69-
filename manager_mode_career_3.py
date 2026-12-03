@@ -12,6 +12,7 @@ import string
 from colors import Colors
 from stadiums import view_stadium
 import hashlib
+import safe_io
 
 
 
@@ -2344,32 +2345,28 @@ def transfer_market(squad, budget, managed_team, league_name):
             print(f"{Colors.RED}❌ Invalid option!{Colors.RESET}")
 
 def get_default_save_dir():
-    """Return the path to the user's Documents/FootballGameSaves folder."""
-    return os.path.join(os.path.expanduser("~"), "Documents", "FootballGameSaves")
+    """Return the path to the manager save folder (supports PRAG_GAME_SAVE_DIR)."""
+    return str(safe_io.get_manager_save_dir())
 
 def save_game(save_data, save_name=None, auto_save=False, confirm_overwrite=True, user_note=None):
     """Save the current game state with metadata, backup, and integrity hash."""
     try:
         save_dir = get_default_save_dir()
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
 
         # Generate save name if not provided
         if not save_name:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             save_name = f"save_{timestamp}.json"
-        elif not save_name.endswith('.json'):
-            save_name += '.json'
 
-        save_path = os.path.join(save_dir, save_name)
+        save_path = safe_io.resolve_safe_save_path(save_dir, save_name, suffix=".json")
+        safe_name = save_path.name
 
         # Handle overwrite
-        if os.path.exists(save_path) and confirm_overwrite and not auto_save:
-            confirm = input(f"{Colors.YELLOW}⚠️ Save '{save_name}' exists. Overwrite? (y/n): {Colors.RESET}").lower()
+        if save_path.exists() and confirm_overwrite and not auto_save:
+            confirm = input(f"{Colors.YELLOW}⚠️ Save '{safe_name}' exists. Overwrite? (y/n): {Colors.RESET}").lower()
             if confirm != 'y':
                 print(f"{Colors.YELLOW}❌ Save cancelled.{Colors.RESET}")
                 return False, "User cancelled overwrite."
-            os.replace(save_path, save_path + ".bak")  # backup
 
         # Add game metadata
         save_data['real_squads'] = real_squads
@@ -2385,25 +2382,21 @@ def save_game(save_data, save_name=None, auto_save=False, confirm_overwrite=True
         }
 
         # Integrity hash
-        data_copy = save_data.copy()
-        data_copy.pop('integrity_hash', None)
-        json_str = json.dumps(data_copy, sort_keys=True)
-        save_data['integrity_hash'] = hashlib.sha256(json_str.encode('utf-8')).hexdigest()
+        save_data['integrity_hash'] = safe_io.compute_integrity_hash(save_data)
 
-        # Write save
-        with open(save_path, 'w') as f:
-            json.dump(save_data, f, indent=4)
+        # Atomic UTF-8 write with backup
+        safe_io.atomic_write_json(save_path, save_data, backup_suffix=".bak", indent=4)
 
         if not auto_save:
-            print(f"\n{Colors.GREEN}✅ Saved as {save_name} in {save_dir}{Colors.RESET}")
+            print(f"\n{Colors.GREEN}✅ Saved as {safe_name} in {save_dir}{Colors.RESET}")
         return True, None
-    except Exception as e:
+    except (OSError, TypeError, ValueError) as e:
         print(f"\n{Colors.RED}❌ Save failed: {e}{Colors.RESET}")
         return False, str(e)
 
 
 def load_game():
-    """Load a saved game from Documents/FootballGameSaves."""
+    """Load a saved game from the manager save directory."""
     global real_squads, youth_academies, team_scouts, youth_players, free_agents
     try:
         save_dir = get_default_save_dir()
@@ -2411,7 +2404,7 @@ def load_game():
             print(f"\n{Colors.YELLOW}❌ No saved games found!{Colors.RESET}")
             return None
 
-        save_files = [f for f in os.listdir(save_dir) if f.endswith('.json')]
+        save_files = sorted(f for f in os.listdir(save_dir) if f.endswith('.json'))
         if not save_files:
             print(f"\n{Colors.YELLOW}❌ No saved games found!{Colors.RESET}")
             return None
@@ -2420,14 +2413,19 @@ def load_game():
         print(f"\n{Colors.CYAN}{'📂 Available Saves'.center(50, '=')}{Colors.RESET}")
         for i, save_file in enumerate(save_files, 1):
             try:
-                with open(os.path.join(save_dir, save_file), 'r') as f:
+                save_path = safe_io.resolve_safe_save_path(save_dir, save_file, suffix=".json")
+                with open(save_path, 'r', encoding='utf-8') as f:
                     save_data = json.load(f)
+                ok, reason = safe_io.verify_integrity_hash(save_data)
+                if not ok:
+                    print(f"{Colors.RED}[{i}] {save_file} (integrity failed){Colors.RESET}")
+                    continue
                 metadata = save_data.get("metadata", {})
                 timestamp = metadata.get("timestamp", "Unknown date")
                 user_note = metadata.get("user_note", "")
                 print(f"{Colors.GREEN}[{i}] {Colors.WHITE}{save_file}{Colors.RESET} "
                       f"{Colors.YELLOW}({timestamp}) {user_note}{Colors.RESET}")
-            except Exception:
+            except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
                 print(f"{Colors.RED}[{i}] {save_file} (corrupted){Colors.RESET}")
 
         # Pick save
@@ -2437,32 +2435,41 @@ def load_game():
                 return None
             try:
                 idx = int(choice) - 1
-                if 0 <= idx < len(save_files):
-                    save_path = os.path.join(save_dir, save_files[idx])
-                    with open(save_path, 'r') as f:
-                        save_data = json.load(f)
-                    if 'real_squads' in save_data:
-                        real_squads.clear()
-                        real_squads.update(save_data['real_squads'])
-                    if 'youth_academies' in save_data:
-                        youth_academies.clear()
-                        youth_academies.update(save_data['youth_academies'])
-                    if 'team_scouts' in save_data:
-                        team_scouts.clear()
-                        team_scouts.update(save_data['team_scouts'])
-                    free_agents.clear()
-                    free_agents.extend(save_data.get('free_agents', []))
-                    youth_players.clear()
-                    for academy_key, academy_data in youth_academies.items():
-                        if isinstance(academy_data, dict):
-                            youth_players[academy_key] = academy_data.setdefault('players', [])
-                    print(f"\n{Colors.GREEN}✅ Loaded {save_files[idx]} successfully!{Colors.RESET}")
-                    return save_data
-                else:
-                    print(f"{Colors.RED}❌ Invalid choice!{Colors.RESET}")
             except ValueError:
                 print(f"{Colors.RED}❌ Enter a number!{Colors.RESET}")
-    except Exception as e:
+                continue
+            if 0 <= idx < len(save_files):
+                try:
+                    save_path = safe_io.resolve_safe_save_path(save_dir, save_files[idx], suffix=".json")
+                    with open(save_path, 'r', encoding='utf-8') as f:
+                        save_data = json.load(f)
+                except (OSError, json.JSONDecodeError, ValueError) as exc:
+                    print(f"{Colors.RED}❌ Failed to read {save_files[idx]}: {exc}{Colors.RESET}")
+                    return None
+                ok, reason = safe_io.verify_integrity_hash(save_data)
+                if not ok:
+                    print(f"{Colors.RED}❌ Refusing to load {save_files[idx]}: {reason}{Colors.RESET}")
+                    return None
+                if 'real_squads' in save_data:
+                    real_squads.clear()
+                    real_squads.update(save_data['real_squads'])
+                if 'youth_academies' in save_data:
+                    youth_academies.clear()
+                    youth_academies.update(save_data['youth_academies'])
+                if 'team_scouts' in save_data:
+                    team_scouts.clear()
+                    team_scouts.update(save_data['team_scouts'])
+                free_agents.clear()
+                free_agents.extend(save_data.get('free_agents', []))
+                youth_players.clear()
+                for academy_key, academy_data in youth_academies.items():
+                    if isinstance(academy_data, dict):
+                        youth_players[academy_key] = academy_data.setdefault('players', [])
+                print(f"\n{Colors.GREEN}✅ Loaded {save_files[idx]} successfully!{Colors.RESET}")
+                return save_data
+            else:
+                print(f"{Colors.RED}❌ Invalid choice!{Colors.RESET}")
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
         print(f"\n{Colors.RED}❌ Error loading saves: {e}{Colors.RESET}")
         return None
 
@@ -4304,6 +4311,7 @@ def display_match_squads(home, away):
         input(f"\n{Colors.BOLD}Press Enter to start the match...{Colors.RESET}")
 
 def main():
+    safe_io.configure_console_encoding()
     while True:
         # fancy header
         print(Colors.CYAN + "╔══════════════════════════════════════════════╗" + Colors.ENDC)
@@ -5258,7 +5266,13 @@ def save_game_menu(save_data, auto_save=False, confirm_overwrite=True, user_note
         elif option == '2':
             # Overwrite: list saves and let user pick
             save_dir = get_default_save_dir()
-            save_files = [f for f in os.listdir(save_dir) if f.endswith('.json')]
+            if not os.path.exists(save_dir):
+                save_files = []
+            else:
+                try:
+                    save_files = sorted(f for f in os.listdir(save_dir) if f.endswith('.json'))
+                except OSError:
+                    save_files = []
             if not save_files:
                 print(f"{Colors.YELLOW}No existing saves to overwrite!{Colors.RESET}")
                 continue
