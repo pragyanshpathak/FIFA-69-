@@ -12,7 +12,8 @@ FORMATIONS = (
 )
 
 import random
-from real_squads import real_squads
+from squad_data import load_real_squads
+real_squads = load_real_squads()
 import time
 import json
 import os

@@ -12,7 +12,6 @@ import safe_io
 def _configure_console_encoding():
     safe_io.configure_console_encoding()
 
-from real_squads import real_squads
 from manager_mode_career_3 import main as manager_mode_main
 
 
