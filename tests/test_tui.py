@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from textual.widgets import DataTable, Select, Static
 
@@ -29,24 +30,25 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
         app = FootballApp()
         with tempfile.TemporaryDirectory() as tmpdir:
             save_path = os.path.join(tmpdir, "test_pc.json")
-            async with app.run_test(size=(120, 40)) as pilot:
-                await pilot.pause()
-                self.assertTrue(await pilot.click("#menu-player"))
-                await pilot.pause()
-                self.assertIsInstance(app.screen, PlayerCareerSetupScreen)
-                app.screen.query_one("#pc-save-name").value = save_path
-                self.assertTrue(await pilot.click("#pc-start-btn"))
-                await pilot.pause()
-                self.assertIsInstance(app.screen, PlayerCareerScreen)
-                self.assertTrue(await pilot.click("#pc-sim-season"))
-                await pilot.pause()
-                self.assertTrue(os.path.exists(save_path))
-                self.assertEqual(len(app.screen.log1), 1)
-                self.assertTrue(await pilot.click("#pc-h2h"))
-                await pilot.pause()
-                self.assertTrue(await pilot.click("#pc-exit"))
-                await pilot.pause()
-                self.assertIsInstance(app.screen, PlayerCareerSetupScreen)
+            with mock.patch.dict(os.environ, {"PRAG_GAME_SAVE_DIR": tmpdir}):
+                async with app.run_test(size=(120, 40)) as pilot:
+                    await pilot.pause()
+                    self.assertTrue(await pilot.click("#menu-player"))
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, PlayerCareerSetupScreen)
+                    app.screen.query_one("#pc-save-name").value = "test_pc.json"
+                    self.assertTrue(await pilot.click("#pc-start-btn"))
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, PlayerCareerScreen)
+                    self.assertTrue(await pilot.click("#pc-sim-season"))
+                    await pilot.pause()
+                    self.assertTrue(os.path.exists(save_path))
+                    self.assertEqual(len(app.screen.log1), 1)
+                    self.assertTrue(await pilot.click("#pc-h2h"))
+                    await pilot.pause()
+                    self.assertTrue(await pilot.click("#pc-exit"))
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, PlayerCareerSetupScreen)
 
     async def test_manager_career_flow(self):
         app = FootballApp()

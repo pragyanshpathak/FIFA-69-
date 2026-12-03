@@ -485,7 +485,7 @@ class ManagerDashboardScreen(Screen):
             with TabPane("World Teams", id="tab-world"):
                 with Horizontal(classes="toolbar"):
                     world_leagues = list(mm.real_squads.keys())
-                    selected_world_league = self.league if self.league in mm.real_squads else (world_leagues[0] if world_leagues else Select.BLANK)
+                    selected_world_league = self.league if self.league in mm.real_squads else (world_leagues[0] if world_leagues else Select.NULL)
                     yield Select(
                         [(lg, lg) for lg in world_leagues],
                         value=selected_world_league,
